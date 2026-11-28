@@ -1,4 +1,4 @@
-// Navigate node - Heltec WiFi LoRa 32 V3 with an external GPS module
+// Navigate node - Heltec WiFi LoRa 32 V3 and V2 with an external GPS module (V2: -DBOARD_HELTEC_V2)
 //
 // The board has no usable screen for charts, so it does the work and a phone shows it:
 //  - reads the GPS, exchanges positions with the other nodes over LoRa (same packet as the T-Deck plotter),

@@ -1,6 +1,6 @@
-# Navigate node for Heltec WiFi LoRa 32 V3
+# Navigate node for Heltec WiFi LoRa 32 V3 and V2
 
-Firmware for a **Heltec WiFi LoRa 32 V3 (868 MHz)** with an external GPS module. The board has no chart screen, so it does the navigation work and a phone, tablet or computer shows it in a browser:
+Firmware for a **Heltec WiFi LoRa 32 (868 MHz)**, **V3** or the older **V2**, with an external GPS module. One source for both boards: the differences are listed just below. The board has no chart screen, so it does the navigation work and a phone, tablet or computer shows it in a browser:
 
 - reads the GPS;
 - exchanges name, position, course and speed with the other nodes over LoRa, using the same packet as the T-Deck plotter, and relays packets (mesh);
@@ -8,6 +8,25 @@ Firmware for a **Heltec WiFi LoRa 32 V3 (868 MHz)** with an external GPS module.
 - creates its own WiFi network and serves a web app.
 
 The user interface is written in English and translated into Italian; the language is chosen in the Setup page.
+
+## V3 or V2: which one do I have, and what changes
+
+| | **Heltec V3** | **Heltec V2** |
+|---|---|---|
+| How to tell them apart | ESP32-S3 chip, USB-C | ESP32 chip, micro USB |
+| Radio | SX1262, 22 dBm | SX1276, 20 dBm |
+| Talks with the other Navigate nodes | yes | yes (same packet, same air settings) |
+| Image on the flasher page | `heltec-v3-node.bin` ("Heltec V3 — node") | `heltec-v2-node.bin` ("Heltec V2 — node") |
+| PlatformIO environment | `heltec_wifi_lora_32_V3` (the default) | `heltec_wifi_lora_32_V2` |
+| GPS: module RX / module TX | pin 47 / pin 48 | pin 17 / pin 23 |
+| Buzzer (optional) | pin 2 | pin 13 |
+| SD card with charts (optional) | yes, SPI module on 5 / 6 / 7 / 4 | no |
+| Compass: Giroscopio Esp-Now or wired BNO08x (optional) | yes | no: heading from the GPS course |
+| Black box on SD | yes | no |
+| Dead reckoning without GPS | yes | yes (GPS only, no compass) |
+| Battery voltage in Setup | yes | no ("-") |
+
+Everything else (web app, LoRa traffic and mesh, collision alarm, messages, waypoints and routes, track, anchor watch, MOB, weather) is the same on both. In the code the V2 is the `#ifdef BOARD_HELTEC_V2` parts of `src/main.cpp`; the pins of each board are at the top of that file.
 
 ## Using it
 
@@ -77,11 +96,13 @@ The web app also has the two modules of the Android app and of the Linux node, t
 
 ## Wiring
 
-| Function | Board pin |
-|---|---|
-| GPS module RX | 47 (board TX) |
-| GPS module TX | 48 (board RX) |
-| SD module SCK / MOSI / MISO / CS (optional) | 5 / 6 / 7 / 4 |
+| Function | V3 pin | V2 pin |
+|---|---|---|
+| GPS module RX (board TX) | 47 | 17 |
+| GPS module TX (board RX) | 48 | 23 |
+| SD module SCK / MOSI / MISO / CS (optional) | 5 / 6 / 7 / 4 | not available |
+| Wired compass BNO08x SDA / SCL (optional) | 41 / 42 | not available |
+| Buzzer (optional) | 2 | 13 |
 
 The GPS speed is detected automatically.
 
@@ -92,8 +113,11 @@ This node used to live in the folder `navplotter-heltec/` of the T-Deck reposito
 ## Building
 
 ```
-~/.platformio/penv/bin/pio run -t upload
+~/.platformio/penv/bin/pio run -e heltec_wifi_lora_32_V3 -t upload   # V3
+~/.platformio/penv/bin/pio run -e heltec_wifi_lora_32_V2 -t upload   # V2
 ```
+
+Without `-e` PlatformIO builds the V3. The easier way, without a compiler, is the flasher page: pick "Heltec V3 — node" or "Heltec V2 — node".
 
 The workflow **Firmware nodo Heltec** (`.github/workflows/firmware.yml`) builds the V3 and the V2 on every change, merges each into one image (`heltec-v3-node.bin`, `heltec-v2-node.bin`) and leaves them in the `firmware` branch, from where they go to the [Navigate flasher page](https://github.com/digitalimpresys/Navplotter-Flasher).
 
@@ -128,15 +152,9 @@ The same as on the Linux node (Navplotter-Linux, `navplotter/imu.py`, `stima.py`
 
 An optional buzzer on **pin 2** (pin 13 on the V2) gives the collision alarm a voice that does not need the phone: three beeps every three seconds while a node is on a collision course, and two beeps when a message comes in. The pin gives a 2.7 kHz square wave at 3.3 V: a passive piezo buzzer goes straight between the pin and GND; anything that takes more than a few milliamps needs a transistor. It follows the "alarm sound" setting, and the Silence button of the web app quiets it for a minute. On the serial port, `beep` gives three beeps and `sd` lists what is on the card.
 
-## Heltec WiFi LoRa 32 V2
+## Notes on the Heltec V2
 
-The same firmware runs on the older V2 (ESP32, SX1276 radio, 20 dBm), which talks on the air with all the other Navigate nodes:
-
-```
-~/.platformio/penv/bin/pio run -e heltec_wifi_lora_32_V2 -t upload
-```
-
-Differences from the V3: the GPS goes on other pins (GPS TX -> pin 23, GPS RX -> pin 17, optional), the battery voltage is not measured, there is no SD card module. If the display does not answer the node works without it. Tried on one board: start-up, radio reception, WiFi; the display of that board did not answer, so the display on a V2 has not been seen working.
+The differences are in the table at the top. On the V2 the GPS is optional (without it the node still receives, relays and raises the collision alarm from the other nodes), and if the display does not answer the node works without it: on the one V2 tried the display did not answer, so the display on a V2 has not been seen working yet.
 
 ## Not done yet
 
