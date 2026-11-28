@@ -1,4 +1,4 @@
-// Navigate node - Heltec WiFi LoRa 32 V3 and V2 with an external GPS module (V2: -DBOARD_HELTEC_V2)
+// Navigate node - Heltec WiFi LoRa 32 V4, V3 and V2 with a GPS module (V4: -DBOARD_HELTEC_V4, V2: -DBOARD_HELTEC_V2)
 //
 // The board has no usable screen for charts, so it does the work and a phone shows it:
 //  - reads the GPS, exchanges positions with the other nodes over LoRa (same packet as the T-Deck plotter),
@@ -32,10 +32,14 @@
 #include "nav_blackbox.h"
 #include "web_page.h"
 
-#define FIRMWARE_VERSION "0.12.0"
+#define FIRMWARE_VERSION "0.13.0"
 
-// Two boards: the Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262 radio) and the older V2 (ESP32, SX1276 radio).
-// The V2 is chosen with -DBOARD_HELTEC_V2 (environment heltec_wifi_lora_32_V2 in platformio.ini).
+// Three boards: the Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262 radio), the newer V4 (ESP32-S3, SX1262 with a
+// power amplifier, GPS connector on the board, USB straight to the ESP32-S3) and the older V2 (ESP32, SX1276).
+// The V4 is chosen with -DBOARD_HELTEC_V4 and the V2 with -DBOARD_HELTEC_V2 (environments heltec_wifi_lora_32_V4
+// and heltec_wifi_lora_32_V2 in platformio.ini); without either it is the V3. The V4 is a V3 with other pins
+// for the GPS and the add-ons: everything that is "#ifndef BOARD_HELTEC_V2" holds for the V4 too.
+// The V4 pins of the radio, front end and GPS are those of the Navplotter-Linux modem (firmware/heltec-modem).
 #ifdef BOARD_HELTEC_V2
 // ---- Heltec WiFi LoRa 32 V2 pins ----
 #define PIN_LORA_NSS 18
@@ -55,6 +59,42 @@
 #define PIN_LED 25       // white LED: shows what a sleeping buoy does at each wake-up
 #define PIN_BUZZER 13    // optional buzzer: a 2.7 kHz tone, see handleBuzzer()
 #define LORA_POWER_DBM 20 // the most the SX1276 gives
+#elif defined(BOARD_HELTEC_V4)
+// ---- Heltec WiFi LoRa 32 V4 pins (V4.2 and V4.3) ----
+#define PIN_LORA_NSS 8
+#define PIN_LORA_SCK 9
+#define PIN_LORA_MOSI 10
+#define PIN_LORA_MISO 11
+#define PIN_LORA_RST 12
+#define PIN_LORA_BUSY 13
+#define PIN_LORA_DIO1 14
+#define PIN_OLED_SDA 17
+#define PIN_OLED_SCL 18
+#define PIN_OLED_RST 21
+#define PIN_VEXT 36      // LOW = power to the display and to the GPS connector
+// The GPS module (L76K) on the board's GPS connector
+#define PIN_GPS_TX 38    // board TX -> GPS RX
+#define PIN_GPS_RX 39    // board RX <- GPS TX
+#define PIN_GPS_EN 34    // LOW = GPS on
+#define PIN_GPS_RESET 42 // LOW = GPS held in reset
+#define PIN_GPS_WAKE 40  // HIGH = GPS kept awake
+#define PIN_BAT_ADC 1    // battery voltage through a divider
+#define PIN_BAT_CTRL 37  // switches the divider in (its level differs between revisions: see batteryVolts())
+#define PIN_BUTTON 0     // the PRG key: wakes a sleeping buoy for set-up
+#define PIN_LED 35       // white LED: shows what a sleeping buoy does at each wake-up
+#define PIN_BUZZER 3     // optional buzzer (pin 2 of the V3 drives the V4 radio amplifier)
+// Radio front end: V4.2 has a GC1109, V4.3 a KCT8103L; both amplify what the SX1262 gives and both are
+// switched between sending and receiving by the SX1262 DIO2
+#define PIN_FEM_POWER 7  // HIGH = power to the front end
+#define PIN_FEM_CSD 2    // HIGH = front end on; read before it is driven, HIGH tells a KCT8103L
+#define PIN_FEM_CTX 5    // KCT8103L: LOW = receive through the low-noise amplifier
+#define PIN_FEM_CPS 46   // GC1109: LOW, DIO2 does the switching
+// Optional micro SD module (chart tiles, black box), on its own SPI bus: 5 and 7 of the V3 drive the front end
+#define PIN_SD_CS 4
+#define PIN_SD_SCK 47
+#define PIN_SD_MOSI 6
+#define PIN_SD_MISO 48
+#define LORA_POWER_DBM 22 // at the antenna, as the V3: the SX1262 is asked for less, see initRadio()
 #else
 // ---- Heltec WiFi LoRa 32 V3 pins ----
 #define PIN_LORA_NSS 8
@@ -255,6 +295,19 @@ bool staConnected() {
 float batteryVolts() {
 #ifdef BOARD_HELTEC_V2
   return 0; // not measured on the V2 (its revisions wire the battery differently): the web app shows "-"
+#elif defined(BOARD_HELTEC_V4)
+  // The level that switches the divider in is not the same on every revision: both are tried, and the
+  // one with the divider out reads about nothing
+  uint32_t best = 0;
+  for(int level = 0; level < 2; level++) {
+    digitalWrite(PIN_BAT_CTRL, level);
+    delay(2);
+    uint32_t sum = 0;
+    for(int i = 0; i < 8; i++) sum += analogReadMilliVolts(PIN_BAT_ADC);
+    if(sum > best) best = sum;
+  }
+  digitalWrite(PIN_BAT_CTRL, HIGH);
+  return best / 8 * 4.9 / 1000.0;
 #else
   digitalWrite(PIN_BAT_CTRL, LOW);
   delay(2);
@@ -381,6 +434,39 @@ void IRAM_ATTR onRadioIrq() {
   radioIrq = true;
 }
 
+#ifdef BOARD_HELTEC_V4
+// Switches the V4 radio front end on and says how much it amplifies (dB), to ask the SX1262 for that much less.
+// The same as the Navplotter-Linux modem.
+int initFrontEnd() {
+  pinMode(PIN_FEM_POWER, OUTPUT);
+  digitalWrite(PIN_FEM_POWER, HIGH);
+  delay(5);
+  pinMode(PIN_FEM_CSD, INPUT);
+  bool kct = digitalRead(PIN_FEM_CSD) == HIGH;
+  pinMode(PIN_FEM_CSD, OUTPUT);
+  digitalWrite(PIN_FEM_CSD, HIGH);
+  if(kct) {
+    pinMode(PIN_FEM_CTX, OUTPUT);
+    digitalWrite(PIN_FEM_CTX, LOW);
+  } else {
+    pinMode(PIN_FEM_CPS, OUTPUT);
+    digitalWrite(PIN_FEM_CPS, LOW);
+  }
+  Serial.printf("Radio front end %s (Heltec V4.%d)\n", kct ? "KCT8103L" : "GC1109", kct ? 3 : 2);
+  return kct ? 13 : 11;   // gain at low input power, as measured for Meshtastic
+}
+
+// Power to the GPS module on the V4 connector (it also needs VEXT on)
+void gpsPowerOn() {
+  pinMode(PIN_GPS_EN, OUTPUT);
+  digitalWrite(PIN_GPS_EN, LOW);
+  pinMode(PIN_GPS_RESET, OUTPUT);
+  digitalWrite(PIN_GPS_RESET, HIGH);
+  pinMode(PIN_GPS_WAKE, OUTPUT);
+  digitalWrite(PIN_GPS_WAKE, HIGH);
+}
+#endif
+
 void initRadio() {
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS);
 #ifdef BOARD_HELTEC_V2
@@ -393,8 +479,13 @@ void initRadio() {
     radioOk = radio.startReceive() == RADIOLIB_ERR_NONE;
   }
 #else
-  // The Heltec V3 powers the radio TCXO from DIO3 at 1.8 V and switches the antenna with DIO2
-  int state = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POWER_DBM, LORA_PREAMBLE, 1.8);
+  // The Heltec V3 and V4 power the radio TCXO from DIO3 at 1.8 V and switch the antenna with DIO2
+#ifdef BOARD_HELTEC_V4
+  int chipDbm = LORA_POWER_DBM - initFrontEnd();
+#else
+  int chipDbm = LORA_POWER_DBM;
+#endif
+  int state = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, chipDbm, LORA_PREAMBLE, 1.8);
   if(state == RADIOLIB_ERR_NONE) {
     radio.setDio2AsRfSwitch(true);
     // The library starts with the transmitter limited to 60 mA, which holds the power well below the
@@ -740,7 +831,7 @@ String anchorJson() {
 // Compass, dead reckoning and black box, as on Navplotter-Linux
 // ============================================
 // The compass is optional, and used only when it is found. Two kinds, the first one wins:
-//  - a BNO08x wired to the node, on its own I2C bus (GPIO 41 SDA, 42 SCL, 3V3, GND; V3 only): it is read in a
+//  - a BNO08x wired to the node, on its own I2C bus (V3: GPIO 41 SDA, 42 SCL; V4: GPIO 43 SDA, 44 SCL; 3V3, GND; not on the V2): it is read in a
 //    task of its own, like the thread of the Linux node, and looked for again every 10 seconds;
 //  - the ESP-NOW compass (Giroscopio Esp-Now, repository Esp-Now/giroscopio-bno08x, the same one the T-Deck uses; nav_imu.h), heard on
 //    the node's own WiFi. Without it nothing changes: the heading is the GPS course. The dead reckoning follows the GPS in its shadow and carries the boat on
@@ -755,8 +846,15 @@ String anchorJson() {
 #ifndef BOARD_HELTEC_V2
 #define HAS_IMU 1
 #define HAS_BOX 1
+#ifdef BOARD_HELTEC_V4
+// 41 and 42 carry the GPS (PPS and reset) on the V4; 43 and 44 are free there, since its USB goes straight
+// to the ESP32-S3 and not through a serial chip
+#define PIN_IMU_SDA 43
+#define PIN_IMU_SCL 44
+#else
 #define PIN_IMU_SDA 41
 #define PIN_IMU_SCL 42
+#endif
 #endif
 
 stima::Stima drFilter(STIMA_MAX_MIN);
@@ -1827,6 +1925,9 @@ void setup() {
   gpio_deep_sleep_hold_dis();
   pinMode(PIN_VEXT, OUTPUT);
   digitalWrite(PIN_VEXT, LOW);
+#ifdef BOARD_HELTEC_V4
+  gpsPowerOn();
+#endif
   delay(50);
 
   // A buoy waking up by its timer does its short job and goes back to sleep; it never gets past this point.
