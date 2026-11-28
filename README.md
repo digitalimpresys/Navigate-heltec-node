@@ -1,6 +1,6 @@
-# Navigate node for Heltec WiFi LoRa 32 V3 and V2
+# Navigate node for Heltec WiFi LoRa 32 V4, V3 and V2
 
-Firmware for a **Heltec WiFi LoRa 32 (868 MHz)**, **V3** or the older **V2**, with an external GPS module. One source for both boards: the differences are listed just below. The board has no chart screen, so it does the navigation work and a phone, tablet or computer shows it in a browser:
+Firmware for a **Heltec WiFi LoRa 32 (868 MHz)**: the newer **V4**, the **V3** or the older **V2**, with a GPS module. One source for the three boards: the differences are listed just below. The board has no chart screen, so it does the navigation work and a phone, tablet or computer shows it in a browser:
 
 - reads the GPS;
 - exchanges name, position, course and speed with the other nodes over LoRa, using the same packet as the T-Deck plotter, and relays packets (mesh);
@@ -9,24 +9,29 @@ Firmware for a **Heltec WiFi LoRa 32 (868 MHz)**, **V3** or the older **V2**, wi
 
 The user interface is written in English and translated into Italian; the language is chosen in the Setup page.
 
-## V3 or V2: which one do I have, and what changes
+## V4, V3 or V2: which one do I have, and what changes
 
-| | **Heltec V3** | **Heltec V2** |
-|---|---|---|
-| How to tell them apart | ESP32-S3 chip, USB-C | ESP32 chip, micro USB |
-| Radio | SX1262, 22 dBm | SX1276, 20 dBm |
-| Talks with the other Navigate nodes | yes | yes (same packet, same air settings) |
-| Image on the flasher page | `heltec-v3-node.bin` ("Heltec V3 — node") | `heltec-v2-node.bin` ("Heltec V2 — node") |
-| PlatformIO environment | `heltec_wifi_lora_32_V3` (the default) | `heltec_wifi_lora_32_V2` |
-| GPS: module RX / module TX | pin 47 / pin 48 | pin 17 / pin 23 |
-| Buzzer (optional) | pin 2 | pin 13 |
-| SD card with charts (optional) | yes, SPI module (SCK / MOSI / MISO / CS on 5 / 6 / 7 / 4) | no |
-| Compass: Giroscopio Esp-Now or wired BNO08x (optional) | yes | no: heading from the GPS course |
-| Black box on SD | yes | no |
-| Dead reckoning without GPS | yes | yes (GPS only, no compass) |
-| Battery voltage in Setup | yes | no ("-") |
+The version is printed on the board. The V4 is the only one with a connector for a GPS module on the board; the V2 is the only one with micro USB.
 
-Everything else (web app, LoRa traffic and mesh, collision alarm, messages, waypoints and routes, track, anchor watch, MOB, weather) is the same on both. In the code the V2 is the `#ifdef BOARD_HELTEC_V2` parts of `src/main.cpp`; the pins of each board are at the top of that file.
+| | **Heltec V4** (V4.2, V4.3) | **Heltec V3** | **Heltec V2** |
+|---|---|---|---|
+| Chip, USB | ESP32-S3, USB-C straight to the chip | ESP32-S3, USB-C through a CP2102 | ESP32, micro USB |
+| Radio | SX1262 + amplifier, 22 dBm at the antenna | SX1262, 22 dBm | SX1276, 20 dBm |
+| Talks with the other Navigate nodes | yes | yes | yes (same packet, same air settings) |
+| Image on the flasher page | `heltec-v4-node.bin` ("Heltec V4 — node") | `heltec-v3-node.bin` ("Heltec V3 — node") | `heltec-v2-node.bin` ("Heltec V2 — node") |
+| PlatformIO environment | `heltec_wifi_lora_32_V4` | `heltec_wifi_lora_32_V3` (the default) | `heltec_wifi_lora_32_V2` |
+| GPS | the Heltec GPS module (L76K) on the board's GPS connector | external module on pins 47 / 48 | external module on pins 17 / 23 |
+| Buzzer (optional) | pin 3 | pin 2 | pin 13 |
+| SD card with charts (optional) | yes, other pins than the V3 | yes | no |
+| Compass: Giroscopio Esp-Now or wired BNO08x (optional) | yes (wired one on other pins) | yes | no: heading from the GPS course |
+| Black box on SD | yes | yes | no |
+| Dead reckoning without GPS | yes | yes | yes (GPS only, no compass) |
+| Battery voltage in Setup | yes | yes | no ("-") |
+| Tried on a real board | **not yet** | yes | one board: start-up, radio, WiFi (its display did not answer) |
+
+Everything else (web app, LoRa traffic and mesh, collision alarm, messages, waypoints and routes, track, anchor watch, MOB, weather) is the same on the three. The pins of each board are at the top of `src/main.cpp`: the V4 is the `BOARD_HELTEC_V4` block, the V2 the `BOARD_HELTEC_V2` parts; the V4 pins of radio, amplifier and GPS are the ones of the Navplotter-Linux modem for the V4.
+
+**V4 not tried yet**: the build is checked, the board has not been seen working. On the serial port it says at start which amplifier it found (`Radio front end GC1109 (Heltec V4.2)` or `KCT8103L (Heltec V4.3)`).
 
 ## Using it
 
@@ -71,7 +76,7 @@ The collision alarm fires when a node inside the **alarm range** (3, 6 or 12 NM)
 ### Charts
 
 - **Online**: OpenStreetMap tiles, needs internet on the phone.
-- **SD card on the node**: tiles in `/tiles/z/x/y.jpg`, the same card layout as the T-Deck. Needs a micro SD SPI module.
+- **SD card on the node**: tiles in `/tiles/z/x/y.jpg`, the same card layout as the T-Deck. Needs a micro SD SPI module (V4 and V3). Ready-made charts of the whole Adriatic, and how to put them on the card step by step: [Navigate-carte](https://github.com/digitalimpresys/Navigate-carte).
 - **None**: plain background.
 
 ## Messages
@@ -96,13 +101,15 @@ The web app also has the two modules of the Android app and of the Linux node, t
 
 ## Wiring
 
-| Function | V3 pin | V2 pin |
-|---|---|---|
-| GPS module RX (board TX) | 47 | 17 |
-| GPS module TX (board RX) | 48 | 23 |
-| SD module SCK / MOSI / MISO / CS (optional) | 5 / 6 / 7 / 4 | not available |
-| Wired compass BNO08x SDA / SCL (optional) | 41 / 42 | not available |
-| Buzzer (optional) | 2 | 13 |
+| Function | V4 pin | V3 pin | V2 pin |
+|---|---|---|---|
+| GPS module RX (board TX) | GPS connector (38) | 47 | 17 |
+| GPS module TX (board RX) | GPS connector (39) | 48 | 23 |
+| SD module SCK / MOSI / MISO / CS (optional) | 47 / 6 / 48 / 4 | 5 / 6 / 7 / 4 | not available |
+| Wired compass BNO08x SDA / SCL (optional) | 43 / 44 | 41 / 42 | not available |
+| Buzzer (optional) | 3 | 2 | 13 |
+
+On the V4 the pins 2, 5, 7 and 46 drive the radio amplifier and 34, 38-42 the GPS connector: nothing else must go there, which is why the SD card, the wired compass and the buzzer are on other pins than on the V3.
 
 The GPS speed is detected automatically.
 
@@ -113,13 +120,14 @@ This node used to live in the folder `navplotter-heltec/` of the T-Deck reposito
 ## Building
 
 ```
+~/.platformio/penv/bin/pio run -e heltec_wifi_lora_32_V4 -t upload   # V4
 ~/.platformio/penv/bin/pio run -e heltec_wifi_lora_32_V3 -t upload   # V3
 ~/.platformio/penv/bin/pio run -e heltec_wifi_lora_32_V2 -t upload   # V2
 ```
 
-Without `-e` PlatformIO builds the V3. The easier way, without a compiler, is the flasher page: pick "Heltec V3 — node" or "Heltec V2 — node".
+Without `-e` PlatformIO builds the V3. The easier way, without a compiler, is the flasher page: pick "Heltec V4 — node", "Heltec V3 — node" or "Heltec V2 — node". If a V4 does not get into upload mode: hold the PRG key (BOOT) while plugging the cable in.
 
-The workflow **Firmware nodo Heltec** (`.github/workflows/firmware.yml`) builds the V3 and the V2 on every change, merges each into one image (`heltec-v3-node.bin`, `heltec-v2-node.bin`) and leaves them in the `firmware` branch, from where they go to the [Navigate flasher page](https://github.com/digitalimpresys/Navplotter-Flasher).
+The workflow **Firmware nodo Heltec** (`.github/workflows/firmware.yml`) builds the V4, the V3 and the V2 on every change, merges each into one image (`heltec-v4-node.bin`, `heltec-v3-node.bin`, `heltec-v2-node.bin`) and leaves them in the `firmware` branch, from where they go to the [Navigate flasher page](https://github.com/digitalimpresys/Navplotter-Flasher).
 
 The web app is `web/index.html`; `tools/embed_web.py` puts `web/navplotter-meteo.js` and `web/navplotter-mob.js` inside it and compresses it into `src/web_page.h` before every build. When those two files change in Navplotter-Linux, copy them here. `web/index.html` and the other `web/navplotter-*.js` modules are shared with the T-Deck plotter (`web/` in Navplotter-tdeck-plus): keep the copies the same.
 `include/traffic_packet.h` (packet, radio settings, mesh) must stay identical to the copies in the T-Deck plotter and in the simulators.
@@ -134,13 +142,13 @@ The ⚓ button of the web app (under the MOB one) sets the anchor at the boat's 
 
 ## Compass, dead reckoning and black box
 
-The same as on the Linux node (Navplotter-Linux, `navplotter/imu.py`, `stima.py`, `blackbox.py`): the filter and the compass reader are ported line by line, with the same numbers, and were checked against the Python ones on a simulated passage (same results to the last digit). V3 only for the compass and the black box; the dead reckoning runs on the V2 too, with the GPS alone.
+The same as on the Linux node (Navplotter-Linux, `navplotter/imu.py`, `stima.py`, `blackbox.py`): the filter and the compass reader are ported line by line, with the same numbers, and were checked against the Python ones on a simulated passage (same results to the last digit). V3 and V4 only for the compass and the black box; the dead reckoning runs on the V2 too, with the GPS alone.
 
 **The compass is optional**: the node is used only when it finds one, and without it everything works as before, with the GPS course as heading. Two kinds, the wired one wins when both are there.
 
 **ESP-NOW compass** ("Giroscopio Esp-Now", source in the [Esp-Now](https://github.com/digitalimpresys/Esp-Now) repository, folder `giroscopio-bno08x`, also on the Navigate flasher page; the same transmitter the T-Deck uses; `include/nav_imu.h`): an ESP32 with a BNO08x that broadcasts heading, heel, pitch and rate of turn on WiFi channel 1. The node hears it on its own WiFi, at no cost; one transmitter serves the T-Deck and the node together. While the node is joined to the boat WiFi the radio follows the router's channel and the compass is not heard. If the WiFi goes off (an object set to switch it off), the node keeps the radio on for 2 minutes looking for the compass and then switches it off if nothing is heard. On the Compass page of the web app it shows as **Giroscopio Esp-Now · Cal x/3** (green from 2/3).
 
-**Wired compass (BNO08x: BNO080, BNO085, BNO086)** on its own I2C bus, so that it does not disturb the display: **3V3** (not Ve), **GND**, **SDA to GPIO 41**, **SCL to GPIO 42**, short wires. Address 0x4A or 0x4B, found by itself; no library. The node looks for it at start and every 10 seconds, so it can be plugged in later. Board flat, chip up, X arrow towards the bow, away from iron, speakers and cables with current. It calibrates itself: after some slow turns the calibration in Setup goes to 2 or 3. On the serial port `imu` shows what it reads (both kinds); `set imuoffset 90` adds 90 degrees to the heading if the board is mounted turned (the dead reckoning uses only the changes of the heading, so it does not need it). With the compass the display shows `GPS 9 sat  HDG 118`.
+**Wired compass (BNO08x: BNO080, BNO085, BNO086)** on its own I2C bus, so that it does not disturb the display: **3V3** (not Ve), **GND**, **SDA to GPIO 41**, **SCL to GPIO 42** (V4: **43** and **44**), short wires. Address 0x4A or 0x4B, found by itself; no library. The node looks for it at start and every 10 seconds, so it can be plugged in later. Board flat, chip up, X arrow towards the bow, away from iron, speakers and cables with current. It calibrates itself: after some slow turns the calibration in Setup goes to 2 or 3. On the serial port `imu` shows what it reads (both kinds); `set imuoffset 90` adds 90 degrees to the heading if the board is mounted turned (the dead reckoning uses only the changes of the heading, so it does not need it). With the compass the display shows `GPS 9 sat  HDG 118`.
 
 **Compass in the web app** (`web/navplotter-bussola.js`). The Compass page turns with the compass heading (magnetic) when there is one, else with the GPS course, else, without a fix, with the estimated course, and says which under the number. On the chart a small see-through compass rose, heading up, shows the same heading (`M` compass, `COG` GPS, `STIMA` estimate in amber; `M ?` while the compass is not calibrated yet): a long press moves it, a tap opens the Compass page.
 
@@ -150,7 +158,7 @@ The same as on the Linux node (Navplotter-Linux, `navplotter/imu.py`, `stima.py`
 
 ## Buzzer
 
-An optional buzzer on **pin 2** (pin 13 on the V2) gives the collision alarm a voice that does not need the phone: three beeps every three seconds while a node is on a collision course, and two beeps when a message comes in. The pin gives a 2.7 kHz square wave at 3.3 V: a passive piezo buzzer goes straight between the pin and GND; anything that takes more than a few milliamps needs a transistor. It follows the "alarm sound" setting, and the Silence button of the web app quiets it for a minute. On the serial port, `beep` gives three beeps and `sd` lists what is on the card.
+An optional buzzer on **pin 2** (pin 3 on the V4, pin 13 on the V2) gives the collision alarm a voice that does not need the phone: three beeps every three seconds while a node is on a collision course, and two beeps when a message comes in. The pin gives a 2.7 kHz square wave at 3.3 V: a passive piezo buzzer goes straight between the pin and GND; anything that takes more than a few milliamps needs a transistor. It follows the "alarm sound" setting, and the Silence button of the web app quiets it for a minute. On the serial port, `beep` gives three beeps and `sd` lists what is on the card.
 
 ## Notes on the Heltec V2
 
