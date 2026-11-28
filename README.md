@@ -76,7 +76,7 @@ The collision alarm fires when a node inside the **alarm range** (3, 6 or 12 NM)
 ### Charts
 
 - **Online**: OpenStreetMap tiles, needs internet on the phone.
-- **SD card on the node**: tiles in `/tiles/z/x/y.jpg`, the same card layout as the T-Deck. Needs a micro SD SPI module.
+- **SD card on the node**: tiles in `/tiles/z/x/y.jpg`, the same card layout as the T-Deck. Needs a micro SD SPI module (V4 and V3). Ready-made charts of the whole Adriatic, and how to put them on the card step by step: [Navigate-carte](https://github.com/digitalimpresys/Navigate-carte).
 - **None**: plain background.
 
 ## Messages
