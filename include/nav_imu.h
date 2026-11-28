@@ -1,4 +1,4 @@
-// External compass over ESP-NOW: an ESP32 with a BNO08x (bussola-imu/trasmettitore_imu) broadcasts NMEA
+// External compass over ESP-NOW: an ESP32 with a BNO08x (Giroscopio Esp-Now, repository Esp-Now/giroscopio-bno08x) broadcasts NMEA
 // sentences on WiFi channel IMU_CHANNEL; any Navigate on that channel receives them (the T-Deck plotter and
 // this node use the same transmitter, and the same copy of this reader).
 //   $HCHDM,231.4,M*hh                       magnetic heading

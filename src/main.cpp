@@ -742,7 +742,7 @@ String anchorJson() {
 // The compass is optional, and used only when it is found. Two kinds, the first one wins:
 //  - a BNO08x wired to the node, on its own I2C bus (GPIO 41 SDA, 42 SCL, 3V3, GND; V3 only): it is read in a
 //    task of its own, like the thread of the Linux node, and looked for again every 10 seconds;
-//  - the ESP-NOW compass (bussola-imu/trasmettitore_imu, the same one the T-Deck uses; nav_imu.h), heard on
+//  - the ESP-NOW compass (Giroscopio Esp-Now, repository Esp-Now/giroscopio-bno08x, the same one the T-Deck uses; nav_imu.h), heard on
 //    the node's own WiFi. Without it nothing changes: the heading is the GPS course. The dead reckoning follows the GPS in its shadow and carries the boat on
 // when the fix is lost; with the compass it follows the turns. The black box writes the raw readings on the SD.
 // The estimated position never goes into "own": it is not transmitted, not added to the track.
