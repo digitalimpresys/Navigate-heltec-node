@@ -85,13 +85,19 @@ The web app also has the two modules of the Android app and of the Linux node, t
 
 The GPS speed is detected automatically.
 
+## Repository
+
+This node used to live in the folder `navplotter-heltec/` of the T-Deck repository ([Navplotter-tdeck-plus](https://github.com/digitalimpresys/Navplotter-tdeck-plus)); it has its own repository now, with its whole git history. The T-Deck plotter, the simulators and the chart tools stay there. The ESP-NOW transmitters and receivers are in [Esp-Now](https://github.com/digitalimpresys/Esp-Now).
+
 ## Building
 
 ```
 ~/.platformio/penv/bin/pio run -t upload
 ```
 
-The web app is `web/index.html`; `tools/embed_web.py` puts `web/navplotter-meteo.js` and `web/navplotter-mob.js` inside it and compresses it into `src/web_page.h` before every build. When those two files change in Navplotter-Linux, copy them here.
+The workflow **Firmware nodo Heltec** (`.github/workflows/firmware.yml`) builds the V3 and the V2 on every change, merges each into one image (`heltec-v3-node.bin`, `heltec-v2-node.bin`) and leaves them in the `firmware` branch, from where they go to the [Navigate flasher page](https://github.com/digitalimpresys/Navplotter-Flasher).
+
+The web app is `web/index.html`; `tools/embed_web.py` puts `web/navplotter-meteo.js` and `web/navplotter-mob.js` inside it and compresses it into `src/web_page.h` before every build. When those two files change in Navplotter-Linux, copy them here. `web/index.html` and the other `web/navplotter-*.js` modules are shared with the T-Deck plotter (`web/` in Navplotter-tdeck-plus): keep the copies the same.
 `include/traffic_packet.h` (packet, radio settings, mesh) must stay identical to the copies in the T-Deck plotter and in the simulators.
 
 ## Track
