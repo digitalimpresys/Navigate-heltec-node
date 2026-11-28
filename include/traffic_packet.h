@@ -1,6 +1,6 @@
 // Traffico LoRa tra plotter: pacchetto radio (formato nostro, versione 1) e ritrasmissione mesh.
 // Questo file DEVE essere identico in tutti i NavPlotter: plotter T-Deck (include/), simulatori
-// (simulatori/*/include/), navplotter-heltec/include/, navplotter-esp32-32e e navplotter-pico-w.
+// (simulatori/*/include/), Navigate-heltec-node (include/), navplotter-esp32-32e e navplotter-pico-w.
 #pragma once
 #include <Arduino.h>
 
