@@ -20,7 +20,7 @@ The user interface is written in English and translated into Italian; the langua
 | PlatformIO environment | `heltec_wifi_lora_32_V3` (the default) | `heltec_wifi_lora_32_V2` |
 | GPS: module RX / module TX | pin 47 / pin 48 | pin 17 / pin 23 |
 | Buzzer (optional) | pin 2 | pin 13 |
-| SD card with charts (optional) | yes, SPI module on 5 / 6 / 7 / 4 | no |
+| SD card with charts (optional) | yes, SPI module (SCK / MOSI / MISO / CS on 5 / 6 / 7 / 4) | no |
 | Compass: Giroscopio Esp-Now or wired BNO08x (optional) | yes | no: heading from the GPS course |
 | Black box on SD | yes | no |
 | Dead reckoning without GPS | yes | yes (GPS only, no compass) |
