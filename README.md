@@ -115,7 +115,7 @@ The GPS speed is detected automatically.
 
 ## Repository
 
-This node used to live in the folder `navplotter-heltec/` of the T-Deck repository ([Navplotter-tdeck-plus](https://github.com/digitalimpresys/Navplotter-tdeck-plus)); it has its own repository now, with its whole git history. The T-Deck plotter, the simulators and the chart tools stay there. The ESP-NOW transmitters and receivers are in [Esp-Now](https://github.com/digitalimpresys/Esp-Now).
+This node used to live in the folder `navplotter-heltec/` of the T-Deck repository ([Navigate-lilygo-tdeck-plus](https://github.com/digitalimpresys/Navigate-lilygo-tdeck-plus)); it has its own repository now, with its whole git history. The T-Deck plotter, the simulators and the chart tools stay there. The ESP-NOW transmitters and receivers are in [Esp-Now](https://github.com/digitalimpresys/Esp-Now).
 
 ## Building
 
@@ -129,7 +129,7 @@ Without `-e` PlatformIO builds the V3. The easier way, without a compiler, is th
 
 The workflow **Firmware nodo Heltec** (`.github/workflows/firmware.yml`) builds the V4, the V3 and the V2 on every change, merges each into one image (`heltec-v4-node.bin`, `heltec-v3-node.bin`, `heltec-v2-node.bin`) and leaves them in the `firmware` branch, from where they go to the [Navigate flasher page](https://github.com/digitalimpresys/Navplotter-Flasher).
 
-The web app is `web/index.html`; `tools/embed_web.py` puts `web/navplotter-meteo.js` and `web/navplotter-mob.js` inside it and compresses it into `src/web_page.h` before every build. When those two files change in Navplotter-Linux, copy them here. `web/index.html` and the other `web/navplotter-*.js` modules are shared with the T-Deck plotter (`web/` in Navplotter-tdeck-plus): keep the copies the same.
+The web app is `web/index.html`; `tools/embed_web.py` puts `web/navplotter-meteo.js` and `web/navplotter-mob.js` inside it and compresses it into `src/web_page.h` before every build. When those two files change in Navplotter-Linux, copy them here. `web/index.html` and the other `web/navplotter-*.js` modules are shared with the T-Deck plotter (`web/` in Navigate-lilygo-tdeck-plus): keep the copies the same.
 `include/traffic_packet.h` (packet, radio settings, mesh) must stay identical to the copies in the T-Deck plotter and in the simulators.
 
 ## Track
