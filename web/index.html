@@ -6,8 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="theme-color" content="#0b1d33">
-<title>Navigate</title>
+<meta name="theme-color" content="#0a1017">
+<title>Navigate Basic</title>
 <style>
 :root{--bg:#0b1d33;--panel:#12294a;--line:#27456f;--text:#eef3fa;--dim:#9db0c9;--accent:#3da5ff;--red:#e5383b;--green:#2fd16b;--water:#a9d3ea}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -113,16 +113,71 @@ nav .badge{position:absolute;top:3px;left:55%;margin:0}
 .nogap #status>*+*{margin-left:12px}
 .nogap .btns>*,.nogap .chips>*{margin:0 8px 8px 0}
 .nogap #mapBtns>*+*,.nogap #banners>*+*,.nogap #chatLog>*+*{margin-top:8px}
+
+/* ===== Navigate Core Basic look: the tokens and shapes of Navigate Core (night theme) ===== */
+:root{--bg:#0a1017;--panel:#121c27;--panel2:#182433;--line:rgba(160,190,220,.12);--text:#e8eef5;--dim:#8fa3b8;--faint:#5b6f84;--accent:#3fb8ff;--red:#ff5d5d;--green:#3ddc97;--amber:#ffb547}
+html,body{background:radial-gradient(1200px 700px at 25% 20%,#111a24,#0a1017 70%) fixed;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+#status{background:transparent;border-bottom:0;padding:8px 12px;gap:10px;min-height:48px}
+#brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.04em;font-size:15px}
+#brand i{width:22px;height:22px;border-radius:6px;background:radial-gradient(circle at 35% 30%,#7fd0ff,#2b7fff 70%)}
+#brand em{font-style:normal;font-weight:400;color:var(--dim)}
+#dot{box-shadow:0 0 8px currentColor}#dot.ok{box-shadow:0 0 8px var(--green)}
+#sTime{font-weight:600;font-variant-numeric:tabular-nums}
+nav{background:transparent;border-top:0;gap:3px;justify-content:center;padding:4px 8px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1 1 0;max-width:96px;min-width:0;height:62px;border-radius:18px;border:1px solid transparent;padding:8px 2px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+nav button span{font-size:10.5px;letter-spacing:-.01em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{background:var(--panel);border-color:var(--line);color:var(--accent);font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+nav .badge{top:2px;left:58%}
+.card{background:var(--panel);border-radius:20px;border-color:var(--line)}
+.btn{border-radius:12px}.btn.sec{background:var(--panel2);border-color:transparent}
+input[type=text],input[type=password],select{background:#0a1017;border-radius:12px}
+.seg{border:0;background:#0a1017;border-radius:14px;padding:4px;gap:4px}
+.seg button{border-radius:10px;padding:9px}
+.seg button.on{background:var(--panel2);color:var(--accent)}
+#mapBtns button{border-radius:50%;width:48px;height:48px;background:rgba(18,28,39,.78)}
+#mapInfo,#sheet{background:rgba(18,28,39,.82);border-radius:16px}
+.bub.in{border-radius:16px}.bub.out{background:#1d5fa8}
+/* Plancia: the first page */
+.onPlan .sd{display:none}
+#pPlancia{overflow:auto}
+#plan{display:flex;flex-direction:column;min-height:100%;max-width:640px;margin:0 auto;padding:4px 14px 8px}
+#pTop{display:flex;justify-content:space-between;align-items:flex-start}
+#pSog{font-size:clamp(70px,21vmin,132px);font-weight:300;line-height:.92;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pUnit{color:var(--dim);font-size:16px;margin-top:4px}
+#pHc{text-align:right;padding-top:6px}
+#pHc div{display:flex;align-items:baseline;justify-content:flex-end;gap:10px}
+.pL{font-size:12px;font-weight:600;letter-spacing:.1em;color:var(--faint)}
+#pHc b{font-size:clamp(30px,8vmin,46px);font-weight:300;font-variant-numeric:tabular-nums}
+.segd{display:flex;gap:4px;padding:4px;margin:10px auto 6px;border-radius:16px;background:#0a1017;border:1px solid var(--line)}
+.segd button{background:none;border:0;border-radius:12px;padding:8px 16px;color:var(--dim);font-size:14px}
+.segd button.on{background:var(--panel2);color:var(--accent);font-weight:600}
+#pDialBox{flex:1 1 auto;min-height:230px;position:relative}
+#dial{position:absolute;inset:0;width:100%;height:100%}
+#pCards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:6px}
+@media(min-width:560px){#pCards{grid-template-columns:repeat(4,1fr)}}
+.mc{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 12px;min-width:0}
+.mc .mt{font-size:12px;color:var(--dim);display:block}
+.mc b{display:block;font-size:26px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc small{display:block;font-size:12px;color:var(--faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc.good b{color:var(--green)}.mc.bad{border-color:var(--red)}.mc.bad b{color:var(--red)}.mc.info b{color:var(--accent)}
+/* Status strip at the top of Setup (what the old home page showed) */
+#statStrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 14px;margin-bottom:10px}
+#statStrip>div{display:flex;align-items:center;gap:8px;min-width:0}
+#statStrip i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
+#statStrip i.w{background:var(--amber);box-shadow:0 0 10px var(--amber)}#statStrip i.b{background:var(--accent);box-shadow:0 0 10px var(--accent)}#statStrip i.r{background:var(--red);box-shadow:0 0 10px var(--red)}
+#statStrip span{font-size:12px;color:var(--dim);display:block}#statStrip b{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
-<body>
+<body class="onPlan">
 <div id="app">
   <div id="status">
+    <span id="brand"><i></i>Navigate <em>Basic</em></span>
     <span id="dot"></span>
-    <span><b id="sSog">--.-</b> kn</span>
-    <span><b id="sCog">---</b>&deg;</span>
+    <span class="sd"><b id="sSog">--.-</b> kn</span>
+    <span class="sd"><b id="sCog">---</b>&deg;</span>
     <span id="sHidden" class="tag" style="display:none" data-i18n="hidden"></span>
-    <span id="sDest"></span>
+    <span id="sDest" class="sd"></span>
     <span class="sp"></span>
     <span id="sAlarm"></span>
     <span id="sTime">--:--:--</span>
@@ -134,7 +189,21 @@ nav .badge{position:absolute;top:3px;left:55%;margin:0}
       <div id="alarm"><span id="alarmText"></span><button id="mute"></button></div>
       <div id="msgToast"></div>
     </div>
-    <section class="page on" id="pMap">
+    <section class="page on" id="pPlancia"><div id="plan">
+      <div id="pTop">
+        <div><div id="pSog">--.-</div><div class="pUnit" data-i18n="knSog"></div></div>
+        <div id="pHc"><div><span class="pL" data-i18n="hdgL"></span><b id="pHdg">---&deg;</b></div><div><span class="pL">COG</span><b id="pCog">---&deg;</b></div></div>
+      </div>
+      <div class="segd"><button id="dRose" class="on" data-i18n="rose"></button><button id="dRadar" data-i18n="radar"></button></div>
+      <div id="pDialBox"><canvas id="dial"></canvas></div>
+      <div id="pCards">
+        <div class="mc" id="mcDest"><span class="mt" data-i18n="cDest"></span><b id="cDest">--</b><small id="cDestSub"></small></div>
+        <div class="mc" id="mcBoats"><span class="mt" data-i18n="cBoats"></span><b id="cBoats">0</b><small id="cBoatsSub"></small></div>
+        <div class="mc" id="mcChat"><span class="mt" data-i18n="chat"></span><b id="cChat">--</b><small id="cChatSub"></small></div>
+        <div class="mc good" id="mcAlarm"><span class="mt" data-i18n="cAlarms"></span><b id="cAlarm">OK</b><small id="cAlarmSub"></small></div>
+      </div>
+    </div></section>
+    <section class="page" id="pMap">
       <canvas id="map"></canvas>
       <div id="mapBtns">
         <button id="zIn">+</button>
@@ -169,6 +238,7 @@ nav .badge{position:absolute;top:3px;left:55%;margin:0}
         <div id="rtList"></div>
       </div></div></section>
     <section class="page" id="pSetup"><div class="wrap"><h2 data-i18n="setup"></h2>
+      <div id="statStrip"></div>
       <div class="card">
         <label data-i18n="language"></label>
         <select id="fLang"><option value="en">English</option><option value="it">Italiano</option></select>
@@ -229,12 +299,12 @@ nav .badge{position:absolute;top:3px;left:55%;margin:0}
     </div></section>
   </main>
   <nav id="nav">
-    <button data-p="pMap" class="on"><i>&#9973;</i><span data-i18n="map"></span></button>
-    <button data-p="pCompass"><i>&#10022;</i><span data-i18n="compass"></span></button>
-    <button data-p="pNearby"><i>&#9678;</i><span data-i18n="nearby"></span></button>
-    <button data-p="pChat" id="navChat" style="display:none"><i>&#9993;</i><span data-i18n="chat"></span><b class="badge" id="navBadge" style="display:none"></b></button>
-    <button data-p="pWp"><i>&#9873;</i><span data-i18n="waypoints"></span></button>
-    <button data-p="pSetup"><i>&#9881;</i><span data-i18n="setup"></span></button>
+    <button data-p="pPlancia" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg><span data-i18n="plancia"></span></button>
+    <button data-p="pMap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-i18n="map"></span></button>
+    <button data-p="pNearby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-8"/><circle cx="12" cy="10" r="2"/><path d="M8 6a6 6 0 0 0 0 8M16 6a6 6 0 0 1 0 8M5 3a10 10 0 0 0 0 14M19 3a10 10 0 0 1 0 14"/></svg><span data-i18n="lora"></span></button>
+    <button data-p="pChat" id="navChat" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="chat"></span><b class="badge" id="navBadge" style="display:none"></b></button>
+    <button data-p="pWp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg><span data-i18n="dWp"></span></button>
+    <button data-p="pSetup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span data-i18n="setup"></span></button>
   </nav>
 </div>
 <script>
@@ -892,7 +962,7 @@ function renderInfo() {
   $('info').innerHTML = rows.map(r => '<span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span>').join('');
 }
 function renderAll(fromPoll) {
-  renderStatus(); drawMap(); drawCompass();
+  renderStatus(); drawMap(); drawCompass(); renderPlancia(); drawDial(); renderStrip();
   if(fromPoll === true && fingerDown) return;
   if($('pNearby').classList.contains('on')) renderNearby();
   if($('pWp').classList.contains('on')) { renderWp(); renderRoutes(); renderTrack(); }
@@ -1061,12 +1131,130 @@ $('chatText').onkeydown = e => { if(e.key === 'Enter') { e.preventDefault(); sen
 function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === id));
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.p === id));
+  document.body.classList.toggle('onPlan', id === 'pPlancia');
   if(id !== 'pMap') closeSheet();
   renderAll();
   if(id === 'pChat') { renderChat(); const log = $('chatLog'); log.scrollTop = log.scrollHeight; }
 }
 document.querySelectorAll('#nav button').forEach(b => { b.onclick = () => showPage(b.dataset.p); });
 window.addEventListener('resize', renderAll);
+
+
+// ---------- Navigate Core Basic: the Plancia (first page), the status strip of Setup ----------
+Object.assign(I18N.en, {dWp:'Waypoints', plancia:'Helm', lora:'LoRa', knSog:'knots · SOG', hdgL:'HDG', rose:'Compass rose', radar:'LoRa radar', cDest:'Destination', cBoats:'LoRa boats', cAlarms:'Alarms', sNode:'Node', sGps:'GPS', sLora:'LoRa', sCompass:'Compass', sNone:'none active', sBoats:'boats', sFix:'3D fix', sNoFix:'no fix', sOnBoat:'boat WiFi', sOwnWifi:'own WiFi', nm:'nm', tapRange:'tap: range'});
+Object.assign(I18N.it, {dWp:'Waypoint', map:'Carta', plancia:'Plancia', lora:'LoRa', knSog:'nodi · SOG', hdgL:'PRUA', rose:'Rosa dei venti', radar:'Radar LoRa', cDest:'Destinazione', cBoats:'Barche LoRa', cAlarms:'Allarmi', sNode:'Nodo', sGps:'GPS', sLora:'LoRa', sCompass:'Bussola', sNone:'nessuno attivo', sBoats:'barche', sFix:'fix 3D', sNoFix:'nessun fix', sOnBoat:'WiFi di bordo', sOwnWifi:'WiFi del nodo', nm:'nm', tapRange:'tocca: portata'});
+let dialMode = 'rose', radarIdx = 1;
+const RADAR_NM = [1, 2, 6, 12];
+// Heading as the compass module chooses it: the compass, else the GPS course, else the dead reckoning
+function navHeading() {
+  if(!st) return null;
+  const a = st.att, o = st.own, d = st.dr;
+  if(a && typeof a.hdg === 'number') return {deg: a.hdg, src: 'mag', acc: a.acc};
+  if(o && o.fix && o.cogValid) return {deg: o.cog, src: 'cog'};
+  if(d && d.mode === 'dr' && typeof d.cog === 'number') return {deg: d.cog, src: 'dr'};
+  return null;
+}
+function unreadCount() { return (typeof msgs !== 'undefined' ? msgs : []).filter(m => !m.mine && m.unread).length; }
+function boatPath(c, s) { // the boat seen from above, nose up, about 2s tall
+  c.beginPath(); c.moveTo(0, -s); c.bezierCurveTo(s * .55, -s * .45, s * .62, s * .5, s * .5, s * .88);
+  c.quadraticCurveTo(0, s * 1.05, -s * .5, s * .88); c.bezierCurveTo(-s * .62, s * .5, -s * .55, -s * .45, 0, -s); c.closePath();
+}
+function drawBoat(c, x, y, s, rot) {
+  c.save(); c.translate(x, y); c.rotate(rot * D2R);
+  boatPath(c, s); c.fillStyle = '#f3f6fa'; c.fill(); c.strokeStyle = '#c9d3de'; c.lineWidth = 1.5; c.stroke();
+  c.save(); c.scale(.72, .86); boatPath(c, s); c.fillStyle = '#b9875a'; c.fill(); c.restore();
+  c.fillStyle = '#f3f6fa'; c.beginPath(); c.roundRect ? c.roundRect(-s * .22, -s * .25, s * .44, s * .62, s * .2) : c.rect(-s * .22, -s * .25, s * .44, s * .62); c.fill();
+  c.restore();
+}
+function drawDial() {
+  if(!$('pPlancia').classList.contains('on')) return;
+  const {c, w, h} = fit($('dial')); c.clearRect(0, 0, w, h);
+  const R = Math.max(40, Math.min(w, h) / 2 - 10), cx = w / 2, cy = h / 2;
+  const own = st ? st.own : null, hd = navHeading(), hdg = hd ? hd.deg : 0;
+  const g = c.createRadialGradient(cx, cy, 0, cx, cy, R); g.addColorStop(0, '#123247'); g.addColorStop(1, '#0b1a28');
+  c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill(); c.strokeStyle = 'rgba(160,190,220,.16)'; c.lineWidth = 2; c.stroke();
+  const dest = ud.wps.find(p => p.id === ud.dest); let d = null;
+  if(dest && own && own.fix) d = distBrg(own.lat, own.lon, dest.lat, dest.lon);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  if(dialMode === 'rose') {
+    for(let k = 0; k < 360; k += 5) {
+      const a = (k - hdg) * D2R, len = k % 30 === 0 ? R * .1 : R * .045;
+      c.strokeStyle = k % 30 === 0 ? '#8fa3b8' : '#5b6f84'; c.lineWidth = k % 30 === 0 ? 2.5 : 1.2;
+      c.beginPath(); c.moveTo(cx + (R - 4 - len) * Math.sin(a), cy - (R - 4 - len) * Math.cos(a)); c.lineTo(cx + (R - 4) * Math.sin(a), cy - (R - 4) * Math.cos(a)); c.stroke();
+    }
+    [['N', 0], ['E', 90], ['S', 180], [lang === 'it' ? 'O' : 'W', 270]].forEach(([s, k], i) => {
+      const a = (k - hdg) * D2R; c.font = (i === 0 ? '700 ' : '600 ') + Math.round(R * (i === 0 ? .15 : .12)) + 'px sans-serif';
+      c.fillStyle = i === 0 ? '#ff5d5d' : '#8fa3b8'; c.fillText(s, cx + R * .74 * Math.sin(a), cy - R * .74 * Math.cos(a));
+    });
+    if(d) { // bearing to the destination: amber diamond with a dashed line
+      const a = (d.brg - hdg) * D2R, x = cx + R * .93 * Math.sin(a), y = cy - R * .93 * Math.cos(a);
+      c.strokeStyle = '#ffb547'; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(cx + R * .3 * Math.sin(a), cy - R * .3 * Math.cos(a)); c.lineTo(cx + R * .78 * Math.sin(a), cy - R * .78 * Math.cos(a)); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#ffb547'; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 7, y); c.lineTo(x, y + 9); c.lineTo(x - 7, y); c.closePath(); c.fill();
+    }
+    c.fillStyle = '#3fb8ff'; c.beginPath(); c.moveTo(cx - 9, cy - R - 2); c.lineTo(cx + 9, cy - R - 2); c.lineTo(cx, cy - R + 14); c.closePath(); c.fill();
+    drawBoat(c, cx, cy, R * .3, 0);
+    if(hd) { c.font = '600 ' + Math.round(R * .075) + 'px sans-serif'; c.fillStyle = hd.src === 'mag' ? (hd.acc >= 2 ? '#3ddc97' : '#ffb547') : '#8fa3b8';
+      c.fillText(hd.src === 'mag' ? 'MAG · cal ' + hd.acc + '/3' : hd.src === 'dr' ? 'EST' : 'COG', cx, cy + R * .5); }
+  } else {
+    const rng = RADAR_NM[radarIdx];
+    c.strokeStyle = 'rgba(160,190,220,.22)'; c.lineWidth = 1;
+    [.25, .5, 1].forEach(f => { c.beginPath(); c.arc(cx, cy, R * f * .96, 0, 7); c.stroke(); });
+    c.beginPath(); c.moveTo(cx, cy - R); c.lineTo(cx, cy + R); c.moveTo(cx - R, cy); c.lineTo(cx + R, cy); c.strokeStyle = 'rgba(160,190,220,.1)'; c.stroke();
+    const sw = ((Date.now() / 1000) % 6) / 6 * 360 * D2R - Math.PI / 2;
+    c.fillStyle = 'rgba(61,220,151,.14)'; c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R * .96, sw - .9, sw); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(61,220,151,.85)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + R * .96 * Math.cos(sw), cy + R * .96 * Math.sin(sw)); c.stroke();
+    c.fillStyle = '#5b6f84'; c.font = Math.round(Math.max(10, R * .07)) + 'px sans-serif'; c.textAlign = 'left';
+    [.25, .5, 1].forEach(f => c.fillText(String(+(rng * f).toFixed(2)), cx + 4, cy - R * f * .96 + 11));
+    c.textAlign = 'center'; c.font = '700 ' + Math.round(R * .12) + 'px sans-serif'; c.fillStyle = '#ff5d5d'; c.fillText('N', cx, cy - R * .96 + R * .2);
+    if(own && own.fix && st) for(const tg of st.targets) {
+      const q = distBrg(own.lat, own.lon, tg.lat, tg.lon); if(q.nm > rng) continue;
+      const rr = R * .96 * q.nm / rng, a = q.brg * D2R, x = cx + rr * Math.sin(a), y = cy - rr * Math.cos(a);
+      const col = tg.alarm ? '#ff5d5d' : '#3ddc97';
+      c.fillStyle = col; c.globalAlpha = .25; c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill(); c.globalAlpha = 1;
+      drawSymbol(c, tg.type, x, y, tg.cog || 0, col, 7, false);
+      c.font = '600 ' + Math.round(Math.max(11, R * .075)) + 'px sans-serif'; c.fillStyle = '#cfe9dd'; c.textAlign = x > cx ? 'left' : 'right';
+      c.fillText(tg.name, x + (x > cx ? 12 : -12), y - 2);
+      c.fillStyle = '#8fa3b8'; c.font = Math.round(Math.max(10, R * .06)) + 'px sans-serif'; c.fillText(fmtNm(q.nm) + ' ' + t('nm'), x + (x > cx ? 12 : -12), y + 12);
+    }
+    c.textAlign = 'center';
+    drawBoat(c, cx, cy, Math.max(9, R * .09), hdg);
+    c.fillStyle = '#5b6f84'; c.font = '11px sans-serif'; c.fillText(rng + ' ' + t('nm') + ' · ' + t('tapRange'), cx, cy + R + 2 - 14);
+  }
+}
+function renderPlancia() {
+  if(!$('pPlancia').classList.contains('on')) return;
+  const ab = $('alarm'); $('plan').style.paddingTop = (ab.classList.contains('on') && (!ab.classList.contains('muted') || ab.classList.contains('peek')) ? 58 : 4) + 'px';
+  const o = st ? st.own : null, hd = navHeading();
+  $('pSog').textContent = o && o.fix ? o.sog.toFixed(1) : '--.-';
+  $('pHdg').innerHTML = hd ? pad3(hd.deg) + '&deg;' : '---&deg;';
+  $('pCog').innerHTML = o && o.cogValid ? pad3(o.cog) + '&deg;' : '---&deg;';
+  const dest = ud.wps.find(p => p.id === ud.dest);
+  if(dest && o && o.fix) { const d = distBrg(o.lat, o.lon, dest.lat, dest.lon); $('cDest').textContent = fmtNm(d.nm) + ' ' + t('nm'); $('cDestSub').textContent = dest.name + ' · ' + pad3(d.brg) + '°'; }
+  else { $('cDest').textContent = '--'; $('cDestSub').textContent = ''; }
+  const tg = st ? st.targets : [];
+  $('cBoats').textContent = tg.length;
+  let near = null; if(o && o.fix) for(const g of tg) { const q = distBrg(o.lat, o.lon, g.lat, g.lon); if(!near || q.nm < near.nm) near = {nm: q.nm, name: g.name}; }
+  $('cBoatsSub').textContent = near ? near.name + ' · ' + fmtNm(near.nm) + ' ' + t('nm') : '';
+  const un = unreadCount(), mc = $('mcChat');
+  mc.className = 'mc' + (un ? ' info' : ''); $('cChat').textContent = cfg.msg ? (un || '0') : '--'; $('cChatSub').textContent = '';
+  const al = tg.filter(g => g.alarm), ma = $('mcAlarm');
+  ma.className = 'mc ' + (al.length ? 'bad' : 'good'); $('cAlarm').textContent = al.length ? al.length : 'OK'; $('cAlarmSub').textContent = al.length ? al[0].name : t('sNone');
+}
+function renderStrip() {
+  if(!st || !$('pSetup').classList.contains('on')) return;
+  const o = st.own, a = st.att, un = unreadCount(), al = st.targets.filter(g => g.alarm).length;
+  const it = (cls, name, val) => '<div><i class="' + cls + '"></i><div style="min-width:0"><span>' + esc(name) + '</span><b>' + esc(val) + '</b></div></div>';
+  setHtml($('statStrip'),
+    it(cfg.net === 2 && !st.sta ? 'w' : '', t('iWifi'), cfg.net === 2 ? (st.sta ? t('sOnBoat') : t('boatLost')) : t('sOwnWifi')) +
+    it(o.fix ? '' : 'w', t('sGps'), o.fix ? t('sFix') + ' · ' + o.sats + ' sat' : t('sNoFix')) +
+    it(st.lora.ok ? '' : 'r', t('sLora') + ' ' + st.lora.freq, st.targets.length + ' ' + t('sBoats')) +
+    it(a ? (a.acc >= 2 ? '' : 'w') : 'w', t('sCompass'), a ? (a.src === 'espnow' ? 'ESP-NOW' : 'I2C') + ' · cal ' + a.acc + '/3' : '--') +
+    (cfg.msg ? it(un ? 'b' : '', t('chat'), un ? un + '' : '0') : '') +
+    it(al ? 'r' : '', t('cAlarms'), al ? al + '' : t('sNone')));
+}
+$('dRose').onclick = () => { dialMode = 'rose'; $('dRose').classList.add('on'); $('dRadar').classList.remove('on'); drawDial(); };
+$('dRadar').onclick = () => { dialMode = 'radar'; $('dRadar').classList.add('on'); $('dRose').classList.remove('on'); drawDial(); };
+$('dial').onclick = () => { if(dialMode === 'radar') { radarIdx = (radarIdx + 1) % RADAR_NM.length; drawDial(); } };
 
 // ---------- Data from the node, once a second ----------
 // The node answers one request at a time and can be busy for a second or two (a plotter redrawing its chart):
