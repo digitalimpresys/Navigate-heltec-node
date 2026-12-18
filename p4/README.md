@@ -1,6 +1,6 @@
 # Navigate Core Basic on ESP32-P4
 
-Firmware (ESP-IDF 5.4) for the **Waveshare ESP32-P4-Module-DEV-KIT** with the **10.1-DSI-TOUCH-A** screen
+Firmware (ESP-IDF 5.5) for the **Waveshare ESP32-P4-Module-DEV-KIT** with the **10.1-DSI-TOUCH-A** screen
 (800 x 1280, touch GT9271). The P4 has no LoRa radio, and its ESP32-C6 does not do ESP-NOW through ESP-Hosted,
 so a **Heltec V4** with the Navigate Core modem firmware (0.4.0 or later, `Navigate-Core/firmware/heltec-modem`)
 does the radio work on a UART: LoRa, its GPS and the Giroscopio Esp-Now (ESP-NOW compass).
