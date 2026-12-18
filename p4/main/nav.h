@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.4.1-p4"
+#define NAV_VERSION "0.5.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -65,6 +65,7 @@ typedef struct {
   uint8_t alarmRangeNm;               // 0 (no limit), 3, 6, 12
   uint8_t zoom;                       // chart zoom level
   uint8_t brightness;                 // screen, percent
+  uint8_t chartUp;                    // 0 north up, 1 course up, 2 heading up
 } nav_settings_t;
 void settings_load(void);
 nav_settings_t settings_get(void);

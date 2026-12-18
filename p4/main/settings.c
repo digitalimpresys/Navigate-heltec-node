@@ -33,6 +33,7 @@ void settings_load(void) {
   if(nvs_get_u8(h, "range", &v) == ESP_OK && (v == 0 || v == 3 || v == 6 || v == 12)) s.alarmRangeNm = v;
   if(nvs_get_u8(h, "zoom", &v) == ESP_OK && v >= 3 && v <= 18) s.zoom = v;
   if(nvs_get_u8(h, "bright", &v) == ESP_OK && v >= 10 && v <= 100) s.brightness = v;
+  if(nvs_get_u8(h, "up", &v) == ESP_OK && v <= 2) s.chartUp = v;
   nvs_close(h);
   portENTER_CRITICAL(&mux);
   cur = s;
@@ -60,6 +61,7 @@ void settings_set(const nav_settings_t* s) {
   nvs_set_u8(h, "range", s->alarmRangeNm);
   nvs_set_u8(h, "zoom", s->zoom);
   nvs_set_u8(h, "bright", s->brightness);
+  nvs_set_u8(h, "up", s->chartUp);
   nvs_commit(h);
   nvs_close(h);
 }

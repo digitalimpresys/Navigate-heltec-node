@@ -8,7 +8,7 @@
 #include "esp_log.h"
 #include "nav.h"
 
-#define CACHE 48
+#define CACHE 80
 #define TILE_PX 256
 #define IN_MAX (192 * 1024)
 

@@ -9,13 +9,19 @@
 #include "nav.h"
 
 #define TILE 256
-#define SLOTS 64
+#define SLOTS 72
 #define ZOOM_MIN 3
 #define ZOOM_MAX 18
 
 typedef struct { lv_obj_t* img; int z, x, y; bool shown; } tile_slot_t;
 
-static lv_obj_t *map, *overlay, *lblZoom, *lblInfo, *lblNoChart, *btnFollow;
+static lv_obj_t *map, *overlay, *lblZoom, *lblInfo, *lblNoChart, *btnFollow, *lblUp;
+static int upMode = 0;          // 0 north up, 1 course (GPS) up, 2 heading (compass) up
+static float viewAngle = 0;     // the bearing pointing up on the screen
+static float vsin = 0, vcos = 1;
+
+// World offset from the centre -> screen offset from the centre, the view turned by viewAngle
+static void rot_fwd(double dx, double dy, float* x, float* y) { *x = dx * vcos + dy * vsin; *y = -dx * vsin + dy * vcos; }
 static tile_slot_t slots[SLOTS];
 static int zoom = 12;
 static double cx, cy;           // world pixel of the centre of the view, at the current zoom
@@ -52,10 +58,13 @@ static void layout(void) {
     h = lv_obj_get_height(map);
     if(w <= 0 || h <= 0) return;
   }
-  double left = cx - w / 2.0, top = cy - h / 2.0;
-  int tx0 = (int)floor(left / TILE), ty0 = (int)floor(top / TILE);
-  int tx1 = (int)floor((left + w - 1) / TILE), ty1 = (int)floor((top + h - 1) / TILE);
+  // Tiles covering the view; turned, the view needs the circle around it
+  double half = viewAngle != 0 ? hypot(w, h) / 2.0 : 0;
+  double hw = viewAngle != 0 ? half : w / 2.0, hh = viewAngle != 0 ? half : h / 2.0;
+  int tx0 = (int)floor((cx - hw) / TILE), ty0 = (int)floor((cy - hh) / TILE);
+  int tx1 = (int)floor((cx + hw - 1) / TILE), ty1 = (int)floor((cy + hh - 1) / TILE);
   int n = 1 << zoom, used = 0, found = 0;
+  int32_t rot = (int32_t)lroundf(-viewAngle * 10);
   tiles_new_frame();
   for(int ty = ty0; ty <= ty1; ty++) {
     for(int tx = tx0; tx <= tx1 && used < SLOTS; tx++) {
@@ -65,7 +74,13 @@ static void layout(void) {
       tile_set(s, zoom, wx, ty);
       if(s->shown) {
         found++;
-        lv_obj_set_pos(s->img, (int32_t)lround(tx * TILE - left), (int32_t)lround(ty * TILE - top));
+        // Placed as if not turned, then turned around the centre of the view
+        int32_t px = (int32_t)lround(tx * TILE - cx + w / 2.0), py = (int32_t)lround(ty * TILE - cy + h / 2.0);
+        lv_obj_set_pos(s->img, px, py);
+        if(lv_image_get_rotation(s->img) != rot || rot != 0) {
+          lv_image_set_pivot(s->img, w / 2 - px, h / 2 - py);
+          lv_image_set_rotation(s->img, rot);
+        }
       }
     }
   }
@@ -116,30 +131,33 @@ static void overlay_draw(lv_event_t* e) {
   lv_layer_t* layer = lv_event_get_layer(e);
   lv_area_t area;
   lv_obj_get_coords(overlay, &area);
-  int w = lv_area_get_width(&area), h = lv_area_get_height(&area);
-  double left = cx - w / 2.0, top = cy - h / 2.0;
+  float mx = (area.x1 + area.x2) / 2.0f, my = (area.y1 + area.y2) / 2.0f;
   nav_state_t s = nav_snapshot();
   // Other boats
   for(int i = 0; i < nTargets; i++) {
     const target_t* t = &targets[i];
     double wx, wy;
     to_world(t->lat, t->lon, zoom, &wx, &wy);
-    float x = area.x1 + (float)(wx - left), y = area.y1 + (float)(wy - top);
+    float x, y;
+    rot_fwd(wx - cx, wy - cy, &x, &y);
+    x += mx; y += my;
     if(x < area.x1 - 40 || x > area.x2 + 40 || y < area.y1 - 40 || y > area.y2 + 40) continue;
     lv_color_t col = t->alarm && !t->muted ? lv_color_hex(0xE53935) : (t->stale ? lv_color_hex(0x8A97A6) : lv_color_hex(0xF08C00));
     if(t->sog > 0.5f && !t->stale) {
-      float a = t->cog * (float)M_PI / 180.0f, len = 30 + t->sog * 4;
+      float a = (t->cog - viewAngle) * (float)M_PI / 180.0f, len = 30 + t->sog * 4;
       draw_line(layer, x, y, x + sinf(a) * len, y - cosf(a) * len, col, 3);
     }
-    draw_boat(layer, x, y, t->cog, 16, col);
+    draw_boat(layer, x, y, t->cog - viewAngle, 16, col);
     draw_text(layer, x + 18, y - 10, t->name, lv_color_hex(0x10202E));
   }
   // Our boat, with a line along the heading
   if(s.gpsFix) {
     double wx, wy;
     to_world(s.lat, s.lon, zoom, &wx, &wy);
-    float x = area.x1 + (float)(wx - left), y = area.y1 + (float)(wy - top);
-    float hdg = nav_heading(), a = hdg * (float)M_PI / 180.0f;
+    float x, y;
+    rot_fwd(wx - cx, wy - cy, &x, &y);
+    x += mx; y += my;
+    float hdg = nav_heading() - viewAngle, a = hdg * (float)M_PI / 180.0f;
     draw_line(layer, x, y, x + sinf(a) * 90, y - cosf(a) * 90, lv_color_hex(0x0B1622), 3);
     draw_boat(layer, x, y, hdg, 22, lv_color_hex(0x0B1622));
     draw_boat(layer, x, y, hdg, 14, lv_color_hex(0x2ECC71));
@@ -157,8 +175,9 @@ static void map_drag(lv_event_t* e) {
   lv_point_t v;
   lv_indev_get_vect(indev, &v);
   if(!v.x && !v.y) return;
-  cx -= v.x;
-  cy -= v.y;
+  // Screen movement back to the world, the view being turned
+  cx -= v.x * vcos - v.y * vsin;
+  cy -= v.x * vsin + v.y * vcos;
   if(follow) set_follow(false);
   layout();
 }
@@ -178,6 +197,39 @@ static void zoom_to(int z) {
 static void btn_plus(lv_event_t* e) { zoom_to(zoom + 1); }
 static void btn_minus(lv_event_t* e) { zoom_to(zoom - 1); }
 static void btn_follow(lv_event_t* e) { set_follow(true); chart_refresh(); }
+
+static void show_up(void) {
+  static const char* names[] = {"NORD", "ROTTA", "PRUA"};
+  lv_label_set_text(lblUp, names[upMode % 3]);
+}
+
+// The bearing that should point up now
+static float wanted_angle(void) {
+  nav_state_t s = nav_snapshot();
+  if(upMode == 1 && s.gpsFix && s.cog >= 0 && s.sog >= 0.5f) return s.cog;
+  if(upMode == 1) return viewAngle;  // stopped: keep the last course
+  if(upMode == 2) return nav_heading();
+  return 0;
+}
+
+static void set_angle(float a, bool force) {
+  float d = fabsf(fmodf(a - viewAngle + 540.0f, 360.0f) - 180.0f);
+  if(!force && d < 3) return;  // small changes would redraw the whole chart for nothing
+  viewAngle = fmodf(a + 360.0f, 360.0f);
+  if(upMode == 0) viewAngle = 0;
+  vsin = sinf(viewAngle * (float)M_PI / 180.0f);
+  vcos = cosf(viewAngle * (float)M_PI / 180.0f);
+}
+
+static void btn_up(lv_event_t* e) {
+  upMode = (upMode + 1) % 3;
+  nav_settings_t st = settings_get();
+  st.chartUp = upMode;
+  settings_set(&st);
+  show_up();
+  set_angle(wanted_angle(), true);
+  layout();
+}
 
 static lv_obj_t* map_button(lv_obj_t* parent, const char* sym, lv_event_cb_t cb) {
   lv_obj_t* b = lv_button_create(parent);
@@ -245,7 +297,9 @@ lv_obj_t* chart_create(lv_obj_t* parent) {
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(col, 14, 0);
   lv_obj_align(col, LV_ALIGN_TOP_RIGHT, -12, 12);
-  btnFollow = map_button(col, LV_SYMBOL_GPS, btn_follow);
+  lv_obj_t* bu = map_button(col, "", btn_up);
+  lblUp = lv_obj_get_child(bu, 0);
+  lv_obj_set_style_text_font(lblUp, &lv_font_montserrat_20, 0);
   map_button(col, LV_SYMBOL_PLUS, btn_plus);
   lblZoom = lv_label_create(col);
   lv_obj_set_width(lblZoom, 84);
@@ -253,7 +307,12 @@ lv_obj_t* chart_create(lv_obj_t* parent) {
   lv_obj_set_style_text_font(lblZoom, &lv_font_montserrat_28, 0);
   lv_obj_set_style_text_color(lblZoom, lv_color_hex(0x0B1622), 0);
   map_button(col, LV_SYMBOL_MINUS, btn_minus);
+  btnFollow = map_button(col, LV_SYMBOL_GPS, btn_follow);
   set_follow(true);
+  upMode = st.chartUp % 3;
+  show_up();
+  viewAngle = 0;
+  set_angle(wanted_angle(), true);
 
   // Start on the boat if known, else on the northern Adriatic
   nav_state_t s = nav_snapshot();
@@ -270,6 +329,7 @@ void chart_refresh(void) {
     to_world(s.lat, s.lon, zoom, &cx, &cy);
     centred = true;
   }
+  set_angle(wanted_angle(), false);
   nTargets = traffic_copy(targets, MAX_TARGETS);
   char b[96];
   if(s.gpsFix) snprintf(b, sizeof(b), "%.1f kn  %03d°", s.sog, (int)lroundf(nav_heading()) % 360);

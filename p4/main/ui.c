@@ -35,7 +35,7 @@ static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora
 static lv_obj_t *boatTable, *boatEmpty;
 static lv_obj_t *alarmBar, *alarmText;
 static lv_obj_t *taName, *kb;
-static lv_obj_t *chatList, *chatTa, *chatTo, *navChatLabel;
+static lv_obj_t *chatList, *chatTa, *navChatLabel;
 static uint32_t chatShownStamp = 0xFFFFFFFF;
 static uint32_t chatToIds[MAX_TARGETS + 1];
 static char chatToNames[MAX_TARGETS + 1][NAV_NAME_LEN];
@@ -207,11 +207,13 @@ static const char* status_text(const chat_msg_t* m) {
   }
 }
 
+static int chatSel = 0;
+static lv_obj_t* chatPeople;
+
 static void chat_send_click(lv_event_t* e) {
   const char* t = lv_textarea_get_text(chatTa);
   if(!t || !*t) return;
-  int sel = lv_dropdown_get_selected(chatTo);
-  if(sel < 0 || sel >= chatToCount) sel = 0;
+  int sel = chatSel < chatToCount ? chatSel : 0;
   chat_send(chatToIds[sel], chatToNames[sel], t);
   lv_textarea_set_text(chatTa, "");
   lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
@@ -230,30 +232,57 @@ static void chat_ta_event(lv_event_t* e) {
   }
 }
 
+static void chat_people_draw(void) {
+  lv_obj_clean(chatPeople);
+  for(int i = 0; i < chatToCount; i++) {
+    lv_obj_t* b = lv_button_create(chatPeople);
+    lv_obj_set_size(b, LV_PCT(100), 64);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(i == chatSel ? C_OK : C_TILE), 0);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_EVENT_BUBBLE);  // the click reaches the list
+    lv_obj_t* l = text(b, i == 0 ? "A tutti" : chatToNames[i], &lv_font_montserrat_20, i == chatSel ? C_BG : C_TEXT);
+    lv_obj_center(l);
+    lv_obj_set_user_data(b, (void*)(intptr_t)i);
+  }
+}
+
+static void chat_person_click(lv_event_t* e) {
+  lv_obj_t* b = lv_event_get_target(e);
+  if(lv_obj_get_parent(b) != chatPeople) return;
+  chatSel = (int)(intptr_t)lv_obj_get_user_data(b);
+  chat_people_draw();
+}
+
 static void build_chat(lv_obj_t* parent) {
   lv_obj_set_style_pad_all(parent, 12, 0);
-  lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(parent, 10, 0);
-  chatList = lv_obj_create(parent);
+  lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(parent, 12, 0);
+  // Left: who to write to
+  chatPeople = lv_obj_create(parent);
+  lv_obj_remove_style_all(chatPeople);
+  lv_obj_set_size(chatPeople, landscape() ? 280 : 220, LV_PCT(100));
+  lv_obj_set_flex_flow(chatPeople, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(chatPeople, 8, 0);
+  lv_obj_add_flag(chatPeople, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(chatPeople, chat_person_click, LV_EVENT_CLICKED, NULL);
+  // Right: messages and the line to write in
+  lv_obj_t* right = box(parent);
+  lv_obj_set_height(right, LV_PCT(100));
+  lv_obj_set_flex_grow(right, 1);
+  lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(right, 10, 0);
+  chatList = lv_obj_create(right);
   lv_obj_remove_style_all(chatList);
   lv_obj_set_width(chatList, LV_PCT(100));
   lv_obj_set_flex_grow(chatList, 1);
   lv_obj_set_flex_flow(chatList, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(chatList, 10, 0);
   lv_obj_add_flag(chatList, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* row = box(parent);
+  lv_obj_t* row = box(right);
   lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(row, 10, 0);
-  chatTo = lv_dropdown_create(row);
-  lv_obj_set_width(chatTo, 220);
-  lv_obj_set_style_text_font(chatTo, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_font(lv_dropdown_get_list(chatTo), &lv_font_montserrat_20, 0);
-  lv_dropdown_set_options(chatTo, "A tutti");
-  chatToCount = 1;
-  chatToIds[0] = 0;
-  strcpy(chatToNames[0], "");
   chatTa = lv_textarea_create(row);
   lv_textarea_set_one_line(chatTa, true);
   lv_textarea_set_max_length(chatTa, MSG_TEXT_LEN - 1);
@@ -266,29 +295,29 @@ static void build_chat(lv_obj_t* parent) {
   lv_obj_set_style_bg_color(b, lv_color_hex(C_OK), 0);
   lv_obj_add_event_cb(b, chat_send_click, LV_EVENT_CLICKED, NULL);
   lv_obj_center(text(b, LV_SYMBOL_UPLOAD, &lv_font_montserrat_28, C_BG));
+  chatToCount = 1;
+  chatToIds[0] = 0;
+  strcpy(chatToNames[0], "");
+  chatSel = 0;
+  chat_people_draw();
   chatShownStamp = 0xFFFFFFFF;
 }
 
-// Recipients: everybody, then the boats heard now
+// Recipients: everybody, then the boats heard now; the chosen one stays chosen while it is heard
 static void chat_update_recipients(int n) {
-  if(lv_dropdown_is_open(chatTo)) return;
   bool same = chatToCount == n + 1;
   for(int i = 0; same && i < n; i++) same = chatToIds[i + 1] == tgt[i].id && !strcmp(chatToNames[i + 1], tgt[i].name);
   if(same) return;
-  uint32_t selId = chatToIds[lv_dropdown_get_selected(chatTo) % (chatToCount ? chatToCount : 1)];
-  char opts[(MAX_TARGETS + 1) * (NAV_NAME_LEN + 1) + 16] = "A tutti";
+  uint32_t selId = chatToIds[chatSel < chatToCount ? chatSel : 0];
   chatToCount = 1;
-  int sel = 0;
+  chatSel = 0;
   for(int i = 0; i < n && chatToCount <= MAX_TARGETS; i++) {
     chatToIds[chatToCount] = tgt[i].id;
     strcpy(chatToNames[chatToCount], tgt[i].name);
-    strcat(opts, "\n");
-    strcat(opts, tgt[i].name);
-    if(tgt[i].id == selId) sel = chatToCount;
+    if(selId && tgt[i].id == selId) chatSel = chatToCount;
     chatToCount++;
   }
-  lv_dropdown_set_options(chatTo, opts);
-  lv_dropdown_set_selected(chatTo, sel);
+  chat_people_draw();
 }
 
 static void refresh_chat(int nTargets) {
@@ -482,6 +511,9 @@ static void build_setup(lv_obj_t* parent) {
   lv_obj_add_event_cb(sl, bright_event, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_add_event_cb(sl, bright_event, LV_EVENT_RELEASED, NULL);
 
+  lblFoot = text(col, "", &lv_font_montserrat_20, C_TEXT);
+  lv_obj_set_width(lblFoot, LV_PCT(100));
+  lv_label_set_long_mode(lblFoot, LV_LABEL_LONG_WRAP);
   lv_obj_t* info = text(col, "", &lv_font_montserrat_20, C_DIM);
   lv_label_set_text(info, "Carte: microSD, cartella /tiles/z/x/y.jpg (le stesse del nodo Heltec e del T-Deck).\n"
                           "Heltec V4 con il firmware modem: porta USB-A, oppure pin GPIO4 (TX) e GPIO5 (RX).");
@@ -546,10 +578,10 @@ static void refresh_status(const nav_state_t* s, int64_t now) {
   char name[NAV_NAME_LEN];
   settings_boat_name(name);
   if(s->modemReady)
-    label_fmt(lblFoot, "%s  -  modem %s via %s, nodo %08lX, %.3f MHz, %lu trasmessi  -  %s", name, s->modemVersion,
+    label_fmt(lblFoot, "Barca %s\nModem %s via %s, nodo %08lX, %.3f MHz, %lu pacchetti trasmessi\nNavigate Core Basic P4 %s", name, s->modemVersion,
               s->modemVia, (unsigned long)s->modemId, s->loraMhz, (unsigned long)traffic_tx_count(), NAV_VERSION);
   else
-    label_fmt(lblFoot, "%s  -  Heltec: porta USB-A o pin GPIO%d/GPIO%d  -  %s", name, CONFIG_NAV_MODEM_UART_TX,
+    label_fmt(lblFoot, "Barca %s\nNessun modem: Heltec nella porta USB-A o sui pin GPIO%d/GPIO%d\nNavigate Core Basic P4 %s", name, CONFIG_NAV_MODEM_UART_TX,
               CONFIG_NAV_MODEM_UART_RX, NAV_VERSION);
 }
 
@@ -678,11 +710,6 @@ static void build(void) {
   build_chat(pages[PAGE_CHAT]);
   build_setup(pages[PAGE_SETUP]);
 
-  lblFoot = text(scr, "", &lv_font_montserrat_20, C_DIM);
-  lv_obj_set_style_pad_hor(lblFoot, 16, 0);
-  lv_obj_set_style_pad_top(lblFoot, 6, 0);
-  lv_label_set_long_mode(lblFoot, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(lblFoot, LV_PCT(100));
 
   // Navigation bar
   lv_obj_t* bar = box(scr);
