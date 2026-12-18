@@ -1,5 +1,6 @@
 # Copy of cfscn/esp32_p4_module_dev_kit 1.1.8 (Apache-2.0); change for Navigate: CMakeLists no longer requires
-# esp_lcd_touch_ft6x36 (only used by the 2.1" round screen, and missing from the registry dependencies).
+# esp_lcd_touch_ft6x36 (only used by the 2.1" round screen, and missing from the registry dependencies); the DSI bus
+# leaves the PHY clock to ESP-IDF (the legacy default aborts on chip revision v3).
 dependencies:
   esp_codec_dev:
     public: true
