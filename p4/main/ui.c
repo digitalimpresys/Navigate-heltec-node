@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lvgl.h"
+#include "indev/lv_indev_private.h"
 #include "nav.h"
 
 #define C_BG 0x0B1622
@@ -551,6 +552,17 @@ static void build(void) {
   show_page(page);
 }
 
+// When the screen is turned, both LVGL and the LVGL port turn the touch points: turned twice they land half a
+// turn away (touch top left to press bottom right). One half turn here, on the raw points, puts them back.
+static lv_indev_read_cb_t touchRead;
+static void touch_read(lv_indev_t* indev, lv_indev_data_t* data) {
+  touchRead(indev, data);
+  if(lv_display_get_rotation(disp) != LV_DISPLAY_ROTATION_0) {
+    data->point.x = BSP_LCD_H_RES - 1 - data->point.x;
+    data->point.y = BSP_LCD_V_RES - 1 - data->point.y;
+  }
+}
+
 static void touch_log(lv_event_t* e) {
   lv_point_t p;
   lv_indev_get_point(lv_indev_active(), &p);
@@ -574,7 +586,11 @@ void ui_start(void) {
   nav_settings_t s = settings_get();
   bsp_display_brightness_set(s.brightness);
   lv_indev_t* touch = bsp_display_get_input_dev();
-  if(touch) lv_indev_add_event_cb(touch, touch_log, LV_EVENT_PRESSED, NULL);
+  if(touch) {
+    lv_indev_add_event_cb(touch, touch_log, LV_EVENT_PRESSED, NULL);
+    touchRead = touch->read_cb;
+    lv_indev_set_read_cb(touch, touch_read);
+  }
   else ESP_LOGW(TAG, "no touch input");
   bsp_display_lock(0);
   apply_rotation();
