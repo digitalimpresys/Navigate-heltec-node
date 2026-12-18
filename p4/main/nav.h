@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.5.0-p4"
+#define NAV_VERSION "0.6.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -118,8 +118,34 @@ void chat_mark_all_read(void);                                       // tells th
 void tiles_new_frame(void);
 const void* tiles_get(int z, int x, int y);   // an image source (decoded tile or "S:" file path), NULL if none
 
+// route.c: route, track, man overboard (used only from the LVGL task)
+#define ROUTE_MAX 60
+#define TRACK_MAX 4000
+typedef struct { double lat, lon; } route_pt_t;
+typedef struct { route_pt_t p[ROUTE_MAX]; int n; int active; } route_t;   // active: waypoint steered to, -1 = none
+typedef struct { float lat, lon; } track_pt_t;
+typedef struct { track_pt_t* p; int n, head; } track_t;                   // ring buffer, head = next free
+typedef struct { bool active; double lat, lon; int64_t us; } mob_t;
+extern route_t g_route;
+extern track_t g_track;
+extern mob_t g_mob;
+void route_init(void);
+void route_tick(void);
+void route_save(void);
+void route_insert(int at, double lat, double lon);
+void route_delete(int i);
+void route_clear(void);
+void route_start(void);
+void route_stop(void);
+void track_clear(void);
+void mob_set(void);
+void mob_clear(void);
+double nav_dist_nm(double lat1, double lon1, double lat2, double lon2);
+double nav_bearing(double lat1, double lon1, double lat2, double lon2);
+
 // chart.c
 lv_obj_t* chart_create(lv_obj_t* parent);
+void chart_follow(void);      // back to following the boat (after a MOB)
 // compass.c
 lv_obj_t* compass_create(lv_obj_t* parent);
 void compass_refresh(void);

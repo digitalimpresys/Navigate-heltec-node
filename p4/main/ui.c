@@ -34,6 +34,8 @@ static lv_obj_t *pillLora, *pillGps, *pillImu, *pillSd;
 static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora, *valLat, *valLon, *subPos;
 static lv_obj_t *boatTable, *boatEmpty;
 static lv_obj_t *alarmBar, *alarmText;
+static lv_obj_t *mobBtn, *mobBar, *mobText;
+static int32_t mobMoved = 0;
 static lv_obj_t *taName, *kb;
 static lv_obj_t *chatList, *chatTa, *navChatLabel;
 static uint32_t chatShownStamp = 0xFFFFFFFF;
@@ -557,6 +559,80 @@ static void build_alarm(void) {
   lv_obj_add_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
 }
 
+
+// ---------- man overboard ----------
+// A red button floating over every page; it can be dragged anywhere. Held down (without moving it) it marks the
+// man overboard point: the chart is shown, following the boat, with the bearing and distance to the point.
+
+static void mob_event(lv_event_t* e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  if(code == LV_EVENT_PRESSED) {
+    mobMoved = 0;
+  } else if(code == LV_EVENT_PRESSING) {
+    lv_point_t v;
+    lv_indev_get_vect(lv_indev_active(), &v);
+    mobMoved += LV_ABS(v.x) + LV_ABS(v.y);
+    if(mobMoved > 12) {
+      int32_t x = lv_obj_get_x(mobBtn) + v.x, y = lv_obj_get_y(mobBtn) + v.y;
+      int32_t W = lv_display_get_horizontal_resolution(disp), H = lv_display_get_vertical_resolution(disp);
+      x = LV_CLAMP(0, x, W - lv_obj_get_width(mobBtn));
+      y = LV_CLAMP(0, y, H - lv_obj_get_height(mobBtn));
+      lv_obj_set_pos(mobBtn, x, y);
+    }
+  } else if(code == LV_EVENT_LONG_PRESSED) {
+    if(mobMoved > 12) return;
+    mob_set();
+    if(g_mob.active) {
+      show_page(PAGE_CHART);
+      chart_follow();
+    }
+  }
+}
+
+static void mob_cancel(lv_event_t* e) { mob_clear(); lv_obj_add_flag(mobBar, LV_OBJ_FLAG_HIDDEN); }
+
+static void build_mob(void) {
+  bool land = landscape();
+  mobBtn = lv_button_create(lv_layer_top());
+  lv_obj_set_size(mobBtn, 96, 96);
+  lv_obj_set_style_radius(mobBtn, 48, 0);
+  lv_obj_set_style_bg_color(mobBtn, lv_color_hex(C_ALARM), 0);
+  lv_obj_set_style_border_color(mobBtn, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_border_width(mobBtn, 3, 0);
+  lv_obj_set_pos(mobBtn, 20, lv_display_get_vertical_resolution(disp) - (land ? 230 : 250));
+  lv_obj_add_event_cb(mobBtn, mob_event, LV_EVENT_ALL, NULL);
+  lv_obj_center(text(mobBtn, "MOB", &lv_font_montserrat_28, 0xFFFFFF));
+
+  mobBar = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(mobBar, LV_PCT(96), LV_SIZE_CONTENT);
+  lv_obj_align(mobBar, LV_ALIGN_TOP_MID, 0, 110);
+  lv_obj_set_style_bg_color(mobBar, lv_color_hex(0x7F1D1D), 0);
+  lv_obj_set_style_border_color(mobBar, lv_color_hex(C_ALARM), 0);
+  lv_obj_set_style_border_width(mobBar, 3, 0);
+  lv_obj_set_style_radius(mobBar, 18, 0);
+  lv_obj_set_style_pad_all(mobBar, 16, 0);
+  lv_obj_clear_flag(mobBar, LV_OBJ_FLAG_SCROLLABLE);
+  mobText = text(mobBar, "", &lv_font_montserrat_28, 0xFFFFFF);
+  lv_obj_align(mobText, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* b = lv_button_create(mobBar);
+  lv_obj_set_style_bg_color(b, lv_color_hex(C_ALARM), 0);
+  lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_event_cb(b, mob_cancel, LV_EVENT_LONG_PRESSED, NULL);
+  lv_obj_center(text(b, "Annulla (tieni)", &lv_font_montserrat_20, 0xFFFFFF));
+  lv_obj_add_flag(mobBar, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void refresh_mob(const nav_state_t* s, int64_t now) {
+  if(!g_mob.active) { lv_obj_add_flag(mobBar, LV_OBJ_FLAG_HIDDEN); return; }
+  int sec = (int)((now - g_mob.us) / 1000000);
+  if(s->gpsFix)
+    label_fmt(mobText, "UOMO A MARE  %03d°  %.0f m  da %d:%02d", (int)lround(nav_bearing(s->lat, s->lon, g_mob.lat, g_mob.lon)) % 360,
+              nav_dist_nm(s->lat, s->lon, g_mob.lat, g_mob.lon) * 1852.0, sec / 60, sec % 60);
+  else
+    label_fmt(mobText, "UOMO A MARE  da %d:%02d  (GPS senza fix)", sec / 60, sec % 60);
+  lv_obj_clear_flag(mobBar, LV_OBJ_FLAG_HIDDEN);
+}
+
 // ---------- refresh, 4 times a second ----------
 
 static void refresh_status(const nav_state_t* s, int64_t now) {
@@ -650,6 +726,8 @@ static void refresh(lv_timer_t* timer) {
   if(page == PAGE_INSTR) refresh_instruments(&s, now);
   if(page == PAGE_COMPASS) compass_refresh();
   if(++tick % 4) return;  // the rest once a second
+  route_tick();
+  refresh_mob(&s, now);
   int n = traffic_copy(tgt, MAX_TARGETS);
   if(n && tgt[0].alarm && !tgt[0].muted) {
     label_fmt(alarmText, "COLLISIONE: %s a %.2f nm tra %d:%02d", tgt[0].name, tgt[0].cpaNm, (int)(tgt[0].tcpaS / 60),
@@ -732,6 +810,7 @@ static void build(void) {
     if(i == PAGE_CHAT) navChatLabel = l;
   }
 
+  build_mob();
   build_alarm();
   show_page(page);
 }
