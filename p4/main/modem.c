@@ -11,7 +11,7 @@
 #include "nav.h"
 
 #define MODEM_UART UART_NUM_1
-#define LINE_MAX 640
+#define MODEM_LINE_MAX 640
 
 static const char* TAG = "modem";
 
@@ -58,7 +58,7 @@ static void handle_line(char* line) {
 }
 
 static void modem_task(void* arg) {
-  static char line[LINE_MAX];
+  static char line[MODEM_LINE_MAX];
   size_t len = 0;
   bool tooLong = false;
   uint8_t buf[256];
@@ -72,7 +72,7 @@ static void modem_task(void* arg) {
         if(!tooLong && len) { line[len] = '\0'; handle_line(line); }
         len = 0;
         tooLong = false;
-      } else if(len < LINE_MAX - 1) {
+      } else if(len < MODEM_LINE_MAX - 1) {
         line[len++] = c;
       } else {
         tooLong = true;
