@@ -489,7 +489,7 @@ lv_obj_t* chart_create(lv_obj_t* parent) {
   lv_obj_set_style_text_align(lblNoChart, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_text_color(lblNoChart, lv_color_hex(0x10202E), 0);
   lv_obj_set_style_text_font(lblNoChart, &lv_font_montserrat_20, 0);
-  lv_obj_align(lblNoChart, LV_ALIGN_BOTTOM_MID, 0, -24);
+  lv_obj_align(lblNoChart, LV_ALIGN_BOTTOM_MID, 0, -120);
 
   // Speed, course and heading, top left
   lblInfo = lv_label_create(map);
@@ -524,7 +524,7 @@ lv_obj_t* chart_create(lv_obj_t* parent) {
   lv_obj_set_flex_flow(editBar, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_style_pad_column(editBar, 10, 0);
   lv_obj_set_style_pad_row(editBar, 10, 0);
-  lv_obj_align(editBar, LV_ALIGN_BOTTOM_LEFT, 12, -12);
+  lv_obj_align(editBar, LV_ALIGN_BOTTOM_LEFT, 12, -110);  // above the floating page bar
   btnGo = bar_button(editBar, "Naviga", btn_go, LV_EVENT_CLICKED);
   btnDel = bar_button(editBar, LV_SYMBOL_TRASH " Punto", btn_del, LV_EVENT_CLICKED);
   bar_button(editBar, "Cancella rotta (tieni)", btn_clear_route, LV_EVENT_LONG_PRESSED);

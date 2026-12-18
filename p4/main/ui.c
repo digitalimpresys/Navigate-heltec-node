@@ -23,12 +23,13 @@
 #define C_OFF 0x55657A
 #define C_ALARM 0xE53935
 
+#define NAVBAR_H 84
 enum { PAGE_CHART, PAGE_INSTR, PAGE_COMPASS, PAGE_BOATS, PAGE_CHAT, PAGE_SETUP, PAGES };
 
 static const char* TAG = "ui";
 static lv_display_t* disp;
 static int page = PAGE_CHART;
-static lv_obj_t *pages[PAGES], *navBtn[PAGES];
+static lv_obj_t *pages[PAGES], *navBtn[PAGES], *navBar;
 static lv_obj_t *lblClock, *lblFoot;
 static lv_obj_t *pillLora, *pillGps, *pillImu, *pillSd;
 static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora, *valLat, *valLon, *subPos;
@@ -98,12 +99,12 @@ static lv_obj_t* make_tile(lv_obj_t* parent, const char* title, lv_obj_t** value
 }
 
 static lv_obj_t* make_pill(lv_obj_t* parent) {
-  lv_obj_t* p = text(parent, "", &lv_font_montserrat_20, C_BG);
+  lv_obj_t* p = text(parent, "", &lv_font_montserrat_16, C_BG);
   lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(p, lv_color_hex(C_OFF), 0);
-  lv_obj_set_style_radius(p, 20, 0);
-  lv_obj_set_style_pad_hor(p, 16, 0);
-  lv_obj_set_style_pad_ver(p, 8, 0);
+  lv_obj_set_style_radius(p, 14, 0);
+  lv_obj_set_style_pad_hor(p, 10, 0);
+  lv_obj_set_style_pad_ver(p, 4, 0);
   return p;
 }
 
@@ -419,6 +420,7 @@ static void apply_rotation(void) {
 static void rebuild_async(void* arg) {
   apply_rotation();
   kb = NULL;
+  navBar = NULL;
   lv_obj_clean(lv_layer_top());
   lv_obj_clean(lv_screen_active());
   page = PAGE_SETUP;
@@ -592,14 +594,13 @@ static void mob_event(lv_event_t* e) {
 static void mob_cancel(lv_event_t* e) { mob_clear(); lv_obj_add_flag(mobBar, LV_OBJ_FLAG_HIDDEN); }
 
 static void build_mob(void) {
-  bool land = landscape();
   mobBtn = lv_button_create(lv_layer_top());
   lv_obj_set_size(mobBtn, 96, 96);
   lv_obj_set_style_radius(mobBtn, 48, 0);
   lv_obj_set_style_bg_color(mobBtn, lv_color_hex(C_ALARM), 0);
   lv_obj_set_style_border_color(mobBtn, lv_color_hex(0xFFFFFF), 0);
   lv_obj_set_style_border_width(mobBtn, 3, 0);
-  lv_obj_set_pos(mobBtn, 20, lv_display_get_vertical_resolution(disp) - (land ? 230 : 250));
+  lv_obj_set_pos(mobBtn, 20, lv_display_get_vertical_resolution(disp) - NAVBAR_H - 140);
   lv_obj_add_event_cb(mobBtn, mob_event, LV_EVENT_ALL, NULL);
   lv_obj_center(text(mobBtn, "MOB", &lv_font_montserrat_28, 0xFFFFFF));
 
@@ -758,14 +759,14 @@ static void build(void) {
   // Header: name, clock, status strip
   lv_obj_t* head = box(scr);
   lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_style_pad_hor(head, 24, 0);
-  lv_obj_set_style_pad_ver(head, 12, 0);
+  lv_obj_set_style_pad_hor(head, 20, 0);
+  lv_obj_set_style_pad_ver(head, 8, 0);
   lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(head, 10, 0);
-  lv_obj_set_style_pad_column(head, 12, 0);
-  text(head, "Navigate", &lv_font_montserrat_48, C_TEXT);
-  lblClock = text(head, "--:--:-- UTC", &lv_font_montserrat_28, C_DIM);
+  lv_obj_set_style_pad_row(head, 6, 0);
+  lv_obj_set_style_pad_column(head, 10, 0);
+  text(head, "Navigate Core Basic", &lv_font_montserrat_28, C_TEXT);
+  lblClock = text(head, "--:--:-- UTC", &lv_font_montserrat_20, C_DIM);
   pillLora = make_pill(head);
   pillGps = make_pill(head);
   pillImu = make_pill(head);
@@ -789,22 +790,35 @@ static void build(void) {
   build_setup(pages[PAGE_SETUP]);
 
 
-  // Navigation bar
-  lv_obj_t* bar = box(scr);
-  lv_obj_set_size(bar, LV_PCT(100), 100);
-  lv_obj_set_style_pad_all(bar, 10, 0);
-  lv_obj_set_style_pad_column(bar, 10, 0);
-  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  // Pages other than the chart keep their bottom clear of the floating bar
+  for(int i = 0; i < PAGES; i++) if(i != PAGE_CHART) lv_obj_set_style_pad_bottom(pages[i], NAVBAR_H + 24, 0);
+
+  // Navigation bar: floating over the pages, rounded; it goes away after a drag and comes back with a tap
+  navBar = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(navBar, LV_PCT(96), NAVBAR_H);
+  lv_obj_align(navBar, LV_ALIGN_BOTTOM_MID, 0, -12);
+  lv_obj_set_style_radius(navBar, 26, 0);
+  lv_obj_set_style_bg_color(navBar, lv_color_hex(0x0E1D2C), 0);
+  lv_obj_set_style_bg_opa(navBar, LV_OPA_90, 0);
+  lv_obj_set_style_border_color(navBar, lv_color_hex(C_LINE), 0);
+  lv_obj_set_style_border_width(navBar, 2, 0);
+  lv_obj_set_style_shadow_width(navBar, 24, 0);
+  lv_obj_set_style_shadow_opa(navBar, LV_OPA_50, 0);
+  lv_obj_set_style_pad_all(navBar, 8, 0);
+  lv_obj_set_style_pad_column(navBar, 8, 0);
+  lv_obj_set_flex_flow(navBar, LV_FLEX_FLOW_ROW);
+  lv_obj_clear_flag(navBar, LV_OBJ_FLAG_SCROLLABLE);
   static const char* names[PAGES] = {LV_SYMBOL_IMAGE "\nCarta", LV_SYMBOL_EYE_OPEN "\nStrumenti", LV_SYMBOL_GPS "\nBussola",
                                      LV_SYMBOL_LIST "\nBarche", LV_SYMBOL_ENVELOPE "\nChat", LV_SYMBOL_SETTINGS "\nOpzioni"};
   for(int i = 0; i < PAGES; i++) {
-    navBtn[i] = lv_button_create(bar);
+    navBtn[i] = lv_button_create(navBar);
     lv_obj_set_flex_grow(navBtn[i], 1);
     lv_obj_set_height(navBtn[i], LV_PCT(100));
-    lv_obj_set_style_radius(navBtn[i], 14, 0);
+    lv_obj_set_style_radius(navBtn[i], 18, 0);
+    lv_obj_set_style_shadow_width(navBtn[i], 0, 0);
     lv_obj_add_event_cb(navBtn[i], nav_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    lv_obj_set_style_pad_all(navBtn[i], 4, 0);
-    lv_obj_t* l = text(navBtn[i], names[i], &lv_font_montserrat_20, C_TEXT);
+    lv_obj_set_style_pad_all(navBtn[i], 2, 0);
+    lv_obj_t* l = text(navBtn[i], names[i], &lv_font_montserrat_16, C_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
     if(i == PAGE_CHAT) navChatLabel = l;
@@ -818,16 +832,33 @@ static void build(void) {
 // The touch points came half a turn away from the picture (touch top left to press bottom right), in every
 // orientation: one half turn here, on the raw points, puts them back.
 static lv_indev_read_cb_t touchRead;
+// Only a pressed point is new: when the finger lifts, the driver leaves the last point in place, which is
+// already turned, and turning it again sent the release (the tap on the chart) to the opposite corner.
 static void touch_read(lv_indev_t* indev, lv_indev_data_t* data) {
+  static lv_point_t last;
   touchRead(indev, data);
-  data->point.x = BSP_LCD_H_RES - 1 - data->point.x;
-  data->point.y = BSP_LCD_V_RES - 1 - data->point.y;
+  if(data->state == LV_INDEV_STATE_PRESSED) {
+    data->point.x = BSP_LCD_H_RES - 1 - data->point.x;
+    data->point.y = BSP_LCD_V_RES - 1 - data->point.y;
+    last = data->point;
+  } else {
+    data->point = last;
+  }
 }
 
+// The floating bar: a drag (the chart moved, a list scrolled) hides it, a tap brings it back
 static void touch_log(lv_event_t* e) {
+  static lv_point_t start;
   lv_point_t p;
   lv_indev_get_point(lv_indev_active(), &p);
-  ESP_LOGI(TAG, "touch %d,%d", (int)p.x, (int)p.y);
+  if(lv_event_get_code(e) == LV_EVENT_PRESSED) {
+    start = p;
+    ESP_LOGI(TAG, "touch %d,%d", (int)p.x, (int)p.y);
+    return;
+  }
+  if(!navBar) return;
+  if(LV_ABS(p.x - start.x) + LV_ABS(p.y - start.y) > 40) lv_obj_add_flag(navBar, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_clear_flag(navBar, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_start(void) {
@@ -849,6 +880,7 @@ void ui_start(void) {
   lv_indev_t* touch = bsp_display_get_input_dev();
   if(touch) {
     lv_indev_add_event_cb(touch, touch_log, LV_EVENT_PRESSED, NULL);
+    lv_indev_add_event_cb(touch, touch_log, LV_EVENT_RELEASED, NULL);
     touchRead = touch->read_cb;
     lv_indev_set_read_cb(touch, touch_read);
   }
