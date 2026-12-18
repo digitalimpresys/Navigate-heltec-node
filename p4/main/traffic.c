@@ -264,6 +264,7 @@ static int cmp_targets(const void* a, const void* b) {
 
 int traffic_copy(target_t* out, int max) {
   int n = 0;
+  if(!lock) return 0;
   xSemaphoreTake(lock, portMAX_DELAY);
   for(int i = 0; i < MAX_TARGETS && n < max; i++) if(slots[i].used) out[n++] = slots[i].t;
   xSemaphoreGive(lock);
