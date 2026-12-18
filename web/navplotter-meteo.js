@@ -304,7 +304,8 @@
   window.drawMap = function () {
     pageDraw.apply(this, arguments);
     if (!$('pMap').classList.contains('on')) return;
-    try { drawOverlay(); } catch (e) { console.warn('meteo', e); }
+    const mc = $('map').getContext('2d'); mc.save();
+    try { if (window.mapTransform) window.mapTransform(mc); drawOverlay(); } catch (e) { console.warn('meteo', e); } finally { mc.restore(); }
     if (mx.layer && !coversView()) ensureGrid(false);
   };
 
@@ -1114,7 +1115,7 @@
     return best;
   }
   const mapCv = $('map'), mapBox = mapCv.parentNode;
-  const cvPos = (e) => { const r = mapCv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const cvPos = (e) => { const r = mapCv.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }; return window.mapUnrot ? window.mapUnrot(p) : p; };
   const cvLL = (p) => { const w = mapCv.clientWidth, h = mapCv.clientHeight, z = map.z; return { lat: yToLat(latToY(map.lat, z) + p.y - h / 2, z), lon: xToLon(lonToX(map.lon, z) + p.x - w / 2, z) }; };
   function wpAt(p) {
     let best = null, bd = 28;
