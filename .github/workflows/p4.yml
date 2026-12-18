@@ -21,7 +21,7 @@ jobs:
       - name: Compila
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: v5.5.1
+          esp_idf_version: v5.5.2
           target: esp32p4
           path: p4
           command: idf.py build && cd build && python -m esptool --chip esp32p4 merge_bin -o ../navigate-p4.bin @flash_args
