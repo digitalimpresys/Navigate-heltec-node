@@ -1,6 +1,7 @@
 // The 10.1" screen (800 x 1280, portrait), LVGL 9 through the Waveshare board support package.
 // First step: status strip (LoRa, GPS, compass, microSD) and the instruments. The chart comes next.
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
@@ -79,6 +80,16 @@ static void fmt_coord(char* out, size_t n, double v, bool isLat) {
   snprintf(out, n, isLat ? "%02d°%06.3f' %c" : "%03d°%06.3f' %c", d, m, h);
 }
 
+// lv_label_set_text_fmt goes through LVGL's own printf, built without floats ("f kn"): use the C library
+static void label_fmt(lv_obj_t* l, const char* fmt, ...) {
+  char b[160];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof(b), fmt, ap);
+  va_end(ap);
+  lv_label_set_text(l, b);
+}
+
 static bool fresh(int64_t lastUs, int64_t now, int64_t maxUs) {
   return lastUs && now - lastUs < maxUs;
 }
@@ -88,7 +99,7 @@ static void refresh(lv_timer_t* t) {
   int64_t now = esp_timer_get_time();
   char b[64], c[64];
 
-  if(s.utcValid) lv_label_set_text_fmt(lblClock, "%02d:%02d:%02d UTC", s.utcH, s.utcM, s.utcS);
+  if(s.utcValid) label_fmt(lblClock, "%02d:%02d:%02d UTC", s.utcH, s.utcM, s.utcS);
 
   // Status strip
   if(s.modemReady) pill_set(pillLora, C_OK, "LoRa");
@@ -107,19 +118,19 @@ static void refresh(lv_timer_t* t) {
 
   // Instruments
   bool fix = gpsOn && s.gpsFix;
-  if(fix) lv_label_set_text_fmt(valSog, "%.1f kn", s.sog); else lv_label_set_text(valSog, "--");
-  if(fix && s.cog >= 0) lv_label_set_text_fmt(valCog, "%03d°", (int)lroundf(s.cog) % 360); else lv_label_set_text(valCog, "--");
+  if(fix) label_fmt(valSog, "%.1f kn", s.sog); else lv_label_set_text(valSog, "--");
+  if(fix && s.cog >= 0) label_fmt(valCog, "%03d°", (int)lroundf(s.cog) % 360); else lv_label_set_text(valCog, "--");
   bool hdgOn = imuOn && s.hdgValid && fresh(s.imuLastUs, now, 3000000);
-  if(hdgOn) lv_label_set_text_fmt(valHdg, "%03d°", (int)lroundf(s.hdg) % 360); else lv_label_set_text(valHdg, "--");
+  if(hdgOn) label_fmt(valHdg, "%03d°", (int)lroundf(s.hdg) % 360); else lv_label_set_text(valHdg, "--");
   if(imuOn) {
-    lv_label_set_text_fmt(valRoll, "%d° %s", (int)lroundf(fabsf(s.roll)), s.roll > 0.5f ? "dr" : (s.roll < -0.5f ? "sx" : ""));
-    lv_label_set_text_fmt(valRot, "%+d°/min", (int)lroundf(s.rot));
+    label_fmt(valRoll, "%d° %s", (int)lroundf(fabsf(s.roll)), s.roll > 0.5f ? "dr" : (s.roll < -0.5f ? "sx" : ""));
+    label_fmt(valRot, "%+d°/min", (int)lroundf(s.rot));
   } else {
     lv_label_set_text(valRoll, "--");
     lv_label_set_text(valRot, "--");
   }
-  lv_label_set_text_fmt(valLora, "%lu", (unsigned long)s.rxPackets);
-  if(s.rxPackets) lv_label_set_text_fmt(subLora, "ultimo %d dBm, SNR %.1f", s.lastRssi, s.lastSnr);
+  label_fmt(valLora, "%lu", (unsigned long)s.rxPackets);
+  if(s.rxPackets) label_fmt(subLora, "ultimo %d dBm, SNR %.1f", s.lastRssi, s.lastSnr);
   else lv_label_set_text(subLora, s.modemReady ? "in ascolto" : "");
 
   if(fix) {
@@ -127,7 +138,7 @@ static void refresh(lv_timer_t* t) {
     fmt_coord(c, sizeof(c), s.lon, false);
     lv_label_set_text(valLat, b);
     lv_label_set_text(valLon, c);
-    lv_label_set_text_fmt(subPos, "HDOP %.1f", s.hdop);
+    label_fmt(subPos, "HDOP %.1f", s.hdop);
   } else {
     lv_label_set_text(valLat, "--");
     lv_label_set_text(valLon, "--");
@@ -135,10 +146,10 @@ static void refresh(lv_timer_t* t) {
   }
 
   if(s.modemReady)
-    lv_label_set_text_fmt(lblFoot, "Navigate Core Basic P4 %s  -  modem %s via %s, nodo %08lX, %.3f MHz", NAV_VERSION,
+    label_fmt(lblFoot, "Navigate Core Basic P4 %s  -  modem %s via %s, nodo %08lX, %.3f MHz", NAV_VERSION,
                           s.modemVersion, s.modemVia, (unsigned long)s.modemId, s.loraMhz);
   else
-    lv_label_set_text_fmt(lblFoot, "Navigate Core Basic P4 %s  -  Heltec: porta USB-A o pin TX GPIO%d, RX GPIO%d", NAV_VERSION,
+    label_fmt(lblFoot, "Navigate Core Basic P4 %s  -  Heltec: porta USB-A o pin TX GPIO%d, RX GPIO%d", NAV_VERSION,
                           CONFIG_NAV_MODEM_UART_TX, CONFIG_NAV_MODEM_UART_RX);
 }
 
