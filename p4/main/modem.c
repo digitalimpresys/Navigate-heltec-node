@@ -31,6 +31,7 @@ typedef struct {
 static line_rx_t uartRx, usbRx;
 static cdc_acm_dev_hdl_t usbDev = NULL;
 static volatile bool usbGone = false;
+static volatile uint32_t usbBytes = 0, uartBytes = 0, usbTxErr = 0;
 
 static void handle_line(char* line, const char* via) {
   int64_t now = esp_timer_get_time();
@@ -93,13 +94,19 @@ static void feed(line_rx_t* rx, const uint8_t* data, size_t n, const char* via) 
 
 static void modem_send(const char* text) {
   cdc_acm_dev_hdl_t dev = usbDev;
-  if(dev && cdc_acm_host_data_tx_blocking(dev, (const uint8_t*)text, strlen(text), 200) == ESP_OK) return;
+  if(dev) {
+    esp_err_t err = cdc_acm_host_data_tx_blocking(dev, (const uint8_t*)text, strlen(text), 200);
+    if(err == ESP_OK) return;
+    if(usbTxErr++ < 5) ESP_LOGW(TAG, "USB send failed (%s)", esp_err_to_name(err));
+  }
   uart_write_bytes(MODEM_UART, text, strlen(text));
 }
 
 // ---- USB ----
 
 static bool usb_rx(const uint8_t* data, size_t len, void* arg) {
+  if(usbBytes == 0) ESP_LOGI(TAG, "first bytes from the USB: %.*s", (int)(len > 60 ? 60 : len), (const char*)data);
+  usbBytes += len;
   feed(&usbRx, data, len, "USB");
   return true;
 }
@@ -133,7 +140,9 @@ static void usb_task(void* arg) {
       cdc_acm_dev_hdl_t dev = NULL;
       if(cdc_acm_host_open(CDC_HOST_ANY_VID, CDC_HOST_ANY_PID, 0, &cfg, &dev) == ESP_OK) {
         // DTR on, RTS off: what a terminal does; RTS on would hold the ESP32-S3 in reset
-        cdc_acm_host_set_control_line_state(dev, true, false);
+        cdc_acm_host_desc_print(dev);
+        esp_err_t e = cdc_acm_host_set_control_line_state(dev, true, false);
+        if(e != ESP_OK) ESP_LOGW(TAG, "USB DTR not set (%s)", esp_err_to_name(e));
         usbRx.len = 0;
         usbRx.tooLong = false;
         usbGone = false;
@@ -178,7 +187,7 @@ static void modem_task(void* arg) {
   int64_t nextInfo = 0;
   for(;;) {
     int n = uart_read_bytes(MODEM_UART, buf, sizeof(buf), pdMS_TO_TICKS(100));
-    if(n > 0) feed(&uartRx, buf, n, "UART");
+    if(n > 0) { uartBytes += n; feed(&uartRx, buf, n, "UART"); }
     int64_t now = esp_timer_get_time();
     nav_state_t s = nav_snapshot();
     bool silent = !s.modemLastUs || now - s.modemLastUs > 10000000;
@@ -189,6 +198,8 @@ static void modem_task(void* arg) {
     if(!s.modemReady && now >= nextInfo) {
       modem_send("INFO\n");
       nextInfo = now + 3000000;
+      ESP_LOGI(TAG, "waiting for the modem: %lu bytes from the USB (%s), %lu from the UART",
+               (unsigned long)usbBytes, usbDev ? "plugged in" : "nothing plugged in", (unsigned long)uartBytes);
     }
   }
 }
