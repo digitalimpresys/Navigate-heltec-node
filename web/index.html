@@ -169,10 +169,14 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
 #statStrip span{font-size:12px;color:var(--dim);display:block}#statStrip b{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Chart: orientation, night chart, full screen */
 #mapBtns button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
-#orient{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0}
-#orient svg{width:18px;height:18px;margin:0;transition:transform .4s}
-#orient svg path{fill:currentColor;stroke:none}
-#orient b{font-size:11px;line-height:1;margin-top:1px}
+#mapBtns{align-items:center}
+/* Orientation: the biggest chart button, at the top. The needle always points to north; the word says what is up */
+#mapBtns #orient{width:64px;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;border:2px solid rgba(255,255,255,.55)}
+#orient svg{width:36px;height:36px;margin:-2px 0 0;transition:transform .4s}
+#orient svg path,#orient svg circle{stroke:none}
+#orient .nN{fill:#ff5d5d}#orient .nS{fill:#e8eef5}#orient svg circle{fill:#0a1017}
+#orient b{font-size:11px;line-height:1;letter-spacing:.04em;font-weight:700}
+#mapBtns #orient.on{background:rgba(18,28,39,.9);border-color:var(--accent);color:var(--accent)}
 body.mapFull #status,body.mapFull nav{display:none}
 /* Alarms page */
 .alRow{display:flex;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid var(--line)}
@@ -222,10 +226,10 @@ body.mapFull #status,body.mapFull nav{display:none}
     <section class="page" id="pMap">
       <canvas id="map"></canvas>
       <div id="mapBtns">
+        <button id="orient" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="nN" d="M12 2l4 10h-8z"/><path class="nS" d="M8 12h8l-4 10z"/><circle cx="12" cy="12" r="1.6"/></svg><b>NORD</b></button>
         <button id="zIn">+</button>
         <button id="zOut">&minus;</button>
         <button id="follow" class="on">&#9678;</button>
-        <button id="orient" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l5 12-5-3-5 3z"/></svg><b>N</b></button>
         <button id="darkBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
         <button id="fullBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
@@ -668,7 +672,7 @@ function placeMapBtns() { const bh = $('banners').offsetHeight; $('mapBtns').sty
 if(window.ResizeObserver) new ResizeObserver(placeMapBtns).observe($('banners'));
 function renderMapBtns() {
   const o = $('orient');
-  o.querySelector('b').textContent = t('or_' + map.mode);
+  o.querySelector('b').textContent = t('orW_' + map.mode);
   o.querySelector('svg').style.transform = 'rotate(' + (-(map.rotDeg || 0)) + 'deg)';
   o.classList.toggle('on', map.mode !== 'north'); o.title = t('orT_' + map.mode); o.setAttribute('aria-label', o.title);
   const d = $('darkBtn'); d.classList.toggle('on', map.dark); d.title = t('darkChart'); d.setAttribute('aria-label', d.title);
@@ -1376,10 +1380,10 @@ function renderAlarms() {
 }
 Object.assign(I18N.en, {alLink:'Connection to the node', alOk:'All clear', alColl:'Collision', alAnchor:'Anchor watch', alOff:'Off', alOn:'Watching',
   alDrag:'DRAGGING', alOpen:'Open', alCollSet:'Collision alarm', or_north:'N', or_head:'H', or_course:'C', orT_north:'North up', orT_head:'Head up',
-  orT_course:'Course up', darkChart:'Night chart', fullOn:'Full screen', fullOff:'Leave full screen'});
+  orT_course:'Course up', orW_north:'NORTH', orW_head:'HEAD', orW_course:'COURSE', darkChart:'Night chart', fullOn:'Full screen', fullOff:'Leave full screen'});
 Object.assign(I18N.it, {alLink:'Collegamento al nodo', alOk:'Tutto a posto', alColl:'Collisione', alAnchor:'Guardia all\'ancora', alOff:'Spenta', alOn:'Attiva',
   alDrag:'L\'ANCORA ARA', alOpen:'Apri', alCollSet:'Allarme collisione', or_north:'N', or_head:'P', or_course:'R', orT_north:'Nord in alto', orT_head:'Prua in alto',
-  orT_course:'Rotta in alto', darkChart:'Carta notturna', fullOn:'Schermo intero', fullOff:'Esci dallo schermo intero'});
+  orT_course:'Rotta in alto', orW_north:'NORD', orW_head:'PRUA', orW_course:'ROTTA', darkChart:'Carta notturna', fullOn:'Schermo intero', fullOff:'Esci dallo schermo intero'});
 $('dRose').onclick = () => { dialMode = 'rose'; $('dRose').classList.add('on'); $('dRadar').classList.remove('on'); drawDial(); };
 $('dRadar').onclick = () => { dialMode = 'radar'; $('dRadar').classList.add('on'); $('dRose').classList.remove('on'); drawDial(); };
 $('dial').onclick = () => { if(dialMode === 'radar') { radarIdx = (radarIdx + 1) % RADAR_NM.length; drawDial(); } };
