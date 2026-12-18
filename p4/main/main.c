@@ -23,7 +23,9 @@ void app_main(void) {
     nvs_flash_init();
   }
   ESP_LOGI(TAG, "Navigate Core Basic P4 %s", NAV_VERSION);
+  settings_load();
   ui_start();
   blackbox_start();
+  traffic_start();
   modem_start();
 }

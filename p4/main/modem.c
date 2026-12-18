@@ -57,6 +57,7 @@ static void handle_line(char* line, const char* via) {
     int rssi = 0;
     float snr = 0;
     if(sp) sscanf(sp + 1, "%d %f", &rssi, &snr);
+    traffic_rx(line + 3, rssi);
     NAV_LOCK();
     g_nav.modemReady = true;
     g_nav.rxPackets++;
@@ -69,8 +70,11 @@ static void handle_line(char* line, const char* via) {
     nmea_imu(line + 4);
   } else if(strcmp(line, "TXOK") == 0) {
     NAV_LOCK(); g_nav.txOk++; NAV_UNLOCK();
-  } else if(strncmp(line, "TXERR", 5) == 0) {
+    traffic_tx_result(true);
+  } else if(strncmp(line, "TXERR", 5) == 0 || strcmp(line, "BUSY") == 0 || strcmp(line, "DUTY") == 0) {
     NAV_LOCK(); g_nav.txErr++; NAV_UNLOCK();
+    traffic_tx_result(false);
+    if(line[0] != 'T') ESP_LOGW(TAG, "modem: %s", line);
   } else if(line[0] == '#') {
     ESP_LOGI(TAG, "%s", line);
   }
@@ -92,7 +96,7 @@ static void feed(line_rx_t* rx, const uint8_t* data, size_t n, const char* via) 
   }
 }
 
-static void modem_send(const char* text) {
+void modem_send(const char* text) {
   cdc_acm_dev_hdl_t dev = usbDev;
   if(dev) {
     esp_err_t err = cdc_acm_host_data_tx_blocking(dev, (const uint8_t*)text, strlen(text), 200);

@@ -1,8 +1,11 @@
-// The 10.1" screen (800 x 1280, portrait), LVGL 9 through the Waveshare board support package.
-// First step: status strip (LoRa, GPS, compass, microSD) and the instruments. The chart comes next.
+// The 10.1" screen (800 x 1280), LVGL 9 through the Waveshare board support package.
+// Header with the clock and the status strip, four pages chosen at the bottom (Chart, Instruments, Boats,
+// Settings), a red banner over everything when a boat is on a collision course.
+// Portrait, or landscape with the screen turned left or right (Settings): the whole screen is rebuilt.
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -17,13 +20,54 @@
 #define C_OK 0x2ECC71
 #define C_WARN 0xF5A623
 #define C_OFF 0x55657A
+#define C_ALARM 0xE53935
+
+enum { PAGE_CHART, PAGE_INSTR, PAGE_BOATS, PAGE_SETUP, PAGES };
 
 static const char* TAG = "ui";
-
+static lv_display_t* disp;
+static int page = PAGE_CHART;
+static lv_obj_t *pages[PAGES], *navBtn[PAGES];
 static lv_obj_t *lblClock, *lblFoot;
 static lv_obj_t *pillLora, *pillGps, *pillImu, *pillSd;
-static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora;
-static lv_obj_t *valLat, *valLon, *subPos;
+static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora, *valLat, *valLon, *subPos;
+static lv_obj_t *boatTable, *boatEmpty;
+static lv_obj_t *alarmBar, *alarmText;
+static lv_obj_t *taName, *kb;
+static target_t tgt[MAX_TARGETS];
+
+// lv_label_set_text_fmt goes through LVGL's own printf, which may lack floats: use the C library
+static void label_fmt(lv_obj_t* l, const char* fmt, ...) {
+  char b[200];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof(b), fmt, ap);
+  va_end(ap);
+  lv_label_set_text(l, b);
+}
+
+static bool fresh(int64_t lastUs, int64_t now, int64_t maxUs) { return lastUs && now - lastUs < maxUs; }
+
+static bool landscape(void) {
+  return lv_display_get_horizontal_resolution(disp) > lv_display_get_vertical_resolution(disp);
+}
+
+// ---------- building blocks ----------
+
+static lv_obj_t* box(lv_obj_t* parent) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  return o;
+}
+
+static lv_obj_t* text(lv_obj_t* parent, const char* t, const lv_font_t* f, uint32_t color) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_label_set_text(l, t);
+  lv_obj_set_style_text_font(l, f, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+  return l;
+}
 
 static lv_obj_t* make_tile(lv_obj_t* parent, const char* title, lv_obj_t** value, lv_obj_t** sub) {
   lv_obj_t* t = lv_obj_create(parent);
@@ -31,44 +75,32 @@ static lv_obj_t* make_tile(lv_obj_t* parent, const char* title, lv_obj_t** value
   lv_obj_set_style_border_color(t, lv_color_hex(C_LINE), 0);
   lv_obj_set_style_border_width(t, 2, 0);
   lv_obj_set_style_radius(t, 18, 0);
-  lv_obj_set_style_pad_all(t, 18, 0);
+  lv_obj_set_style_pad_all(t, 16, 0);
   lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* l = lv_label_create(t);
-  lv_label_set_text(l, title);
-  lv_obj_set_style_text_color(l, lv_color_hex(C_DIM), 0);
-  lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
+  lv_obj_t* l = text(t, title, &lv_font_montserrat_28, C_DIM);
   lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
-  *value = lv_label_create(t);
-  lv_label_set_text(*value, "--");
-  lv_obj_set_style_text_color(*value, lv_color_hex(C_TEXT), 0);
-  lv_obj_set_style_text_font(*value, &lv_font_montserrat_48, 0);
+  *value = text(t, "--", &lv_font_montserrat_48, C_TEXT);
   lv_obj_align(*value, LV_ALIGN_CENTER, 0, 10);
   if(sub) {
-    *sub = lv_label_create(t);
-    lv_label_set_text(*sub, "");
-    lv_obj_set_style_text_color(*sub, lv_color_hex(C_DIM), 0);
-    lv_obj_set_style_text_font(*sub, &lv_font_montserrat_20, 0);
+    *sub = text(t, "", &lv_font_montserrat_20, C_DIM);
     lv_obj_align(*sub, LV_ALIGN_BOTTOM_MID, 0, 0);
   }
   return t;
 }
 
-static lv_obj_t* make_pill(lv_obj_t* parent, const char* text) {
-  lv_obj_t* p = lv_label_create(parent);
-  lv_label_set_text(p, text);
-  lv_obj_set_style_text_font(p, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(p, lv_color_hex(C_BG), 0);
+static lv_obj_t* make_pill(lv_obj_t* parent) {
+  lv_obj_t* p = text(parent, "", &lv_font_montserrat_20, C_BG);
   lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(p, lv_color_hex(C_OFF), 0);
   lv_obj_set_style_radius(p, 20, 0);
-  lv_obj_set_style_pad_hor(p, 18, 0);
+  lv_obj_set_style_pad_hor(p, 16, 0);
   lv_obj_set_style_pad_ver(p, 8, 0);
   return p;
 }
 
-static void pill_set(lv_obj_t* p, uint32_t color, const char* text) {
+static void pill_set(lv_obj_t* p, uint32_t color, const char* t) {
   lv_obj_set_style_bg_color(p, lv_color_hex(color), 0);
-  lv_label_set_text(p, text);
+  lv_label_set_text(p, t);
 }
 
 // 45.6512 -> "45°39.072' N"
@@ -80,160 +112,457 @@ static void fmt_coord(char* out, size_t n, double v, bool isLat) {
   snprintf(out, n, isLat ? "%02d°%06.3f' %c" : "%03d°%06.3f' %c", d, m, h);
 }
 
-// lv_label_set_text_fmt goes through LVGL's own printf, built without floats ("f kn"): use the C library
-static void label_fmt(lv_obj_t* l, const char* fmt, ...) {
-  char b[160];
-  va_list ap;
-  va_start(ap, fmt);
-  vsnprintf(b, sizeof(b), fmt, ap);
-  va_end(ap);
-  lv_label_set_text(l, b);
+// ---------- pages ----------
+
+static void show_page(int p) {
+  page = p;
+  for(int i = 0; i < PAGES; i++) {
+    if(i == p) lv_obj_clear_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_bg_color(navBtn[i], lv_color_hex(i == p ? C_LINE : C_TILE), 0);
+  }
+  if(kb) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  if(p == PAGE_CHART) chart_refresh();
 }
 
-static bool fresh(int64_t lastUs, int64_t now, int64_t maxUs) {
-  return lastUs && now - lastUs < maxUs;
+static void nav_click(lv_event_t* e) { show_page((int)(intptr_t)lv_event_get_user_data(e)); }
+
+static void build_instruments(lv_obj_t* parent) {
+  bool land = landscape();
+  lv_obj_t* grid = box(parent);
+  lv_obj_set_size(grid, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_pad_all(grid, 16, 0);
+  static int32_t colsP[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t rowsP[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t colsL[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t rowsL[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_grid_dsc_array(grid, land ? colsL : colsP, land ? rowsL : rowsP);
+  lv_obj_set_style_pad_column(grid, 16, 0);
+  lv_obj_set_style_pad_row(grid, 16, 0);
+  struct { const char* t; lv_obj_t** v; lv_obj_t** s; } tiles[] = {
+    {"VELOCITA'", &valSog, NULL}, {"ROTTA", &valCog, NULL}, {"PRUA", &valHdg, NULL},
+    {"SBANDAMENTO", &valRoll, NULL}, {"ACCOSTATA", &valRot, NULL}, {"PACCHETTI LORA", &valLora, &subLora},
+  };
+  int ncol = land ? 3 : 2;
+  for(int i = 0; i < 6; i++) {
+    lv_obj_t* t = make_tile(grid, tiles[i].t, tiles[i].v, tiles[i].s);
+    lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, i % ncol, 1, LV_GRID_ALIGN_STRETCH, i / ncol, 1);
+  }
+  lv_obj_t* pos = make_tile(grid, "POSIZIONE", &valLat, &subPos);
+  lv_obj_set_grid_cell(pos, LV_GRID_ALIGN_STRETCH, 0, ncol, LV_GRID_ALIGN_STRETCH, land ? 2 : 3, 1);
+  lv_obj_align(valLat, LV_ALIGN_LEFT_MID, 0, -14);
+  valLon = text(pos, "--", &lv_font_montserrat_48, C_TEXT);
+  lv_obj_align(valLon, LV_ALIGN_LEFT_MID, 0, 48);
+  if(land) {  // the position on one line, there is room
+    lv_obj_align(valLat, LV_ALIGN_LEFT_MID, 0, 16);
+    lv_obj_align(valLon, LV_ALIGN_LEFT_MID, 420, 16);
+  }
+  lv_obj_align(subPos, LV_ALIGN_TOP_RIGHT, 0, 4);
 }
 
-static void refresh(lv_timer_t* t) {
-  nav_state_t s = nav_snapshot();
-  int64_t now = esp_timer_get_time();
-  char b[64], c[64];
+static void build_boats(lv_obj_t* parent) {
+  lv_obj_set_style_pad_all(parent, 16, 0);
+  boatTable = lv_table_create(parent);
+  lv_obj_set_size(boatTable, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(boatTable, lv_color_hex(C_BG), 0);
+  lv_obj_set_style_border_width(boatTable, 0, 0);
+  lv_obj_set_style_bg_color(boatTable, lv_color_hex(C_TILE), LV_PART_ITEMS);
+  lv_obj_set_style_text_color(boatTable, lv_color_hex(C_TEXT), LV_PART_ITEMS);
+  lv_obj_set_style_text_font(boatTable, &lv_font_montserrat_20, LV_PART_ITEMS);
+  lv_obj_set_style_border_color(boatTable, lv_color_hex(C_LINE), LV_PART_ITEMS);
+  lv_obj_set_style_pad_ver(boatTable, 14, LV_PART_ITEMS);
+  int w = lv_display_get_horizontal_resolution(disp) - 40;
+  static const char* head[] = {"Nome", "Dist nm", "Rlv", "Vel kn", "CPA nm", "TCPA"};
+  static const int share[] = {28, 14, 12, 14, 16, 16};
+  lv_table_set_column_count(boatTable, 6);
+  for(int c = 0; c < 6; c++) {
+    lv_table_set_column_width(boatTable, c, w * share[c] / 100);
+    lv_table_set_cell_value(boatTable, 0, c, head[c]);
+  }
+  lv_table_set_row_count(boatTable, 1);
+  boatEmpty = text(parent, "Nessuna barca ricevuta in LoRa", &lv_font_montserrat_28, C_DIM);
+  lv_obj_center(boatEmpty);
+}
 
-  if(s.utcValid) label_fmt(lblClock, "%02d:%02d:%02d UTC", s.utcH, s.utcM, s.utcS);
+// ---------- settings ----------
 
-  // Status strip
-  if(s.modemReady) pill_set(pillLora, C_OK, "LoRa");
-  else if(s.modemLastUs) pill_set(pillLora, C_WARN, "LoRa ?");
+static void save_name(void) {
+  nav_settings_t s = settings_get();
+  strncpy(s.name, lv_textarea_get_text(taName), NAV_NAME_LEN - 1);
+  s.name[NAV_NAME_LEN - 1] = '\0';
+  settings_set(&s);
+}
+
+static void ta_event(lv_event_t* e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
+    lv_keyboard_set_textarea(kb, taName);
+    lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  } else if(code == LV_EVENT_READY || code == LV_EVENT_DEFOCUSED || code == LV_EVENT_CANCEL) {
+    save_name();
+    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void share_event(lv_event_t* e) {
+  nav_settings_t s = settings_get();
+  s.share = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  settings_set(&s);
+}
+
+static void profile_event(lv_event_t* e) {
+  nav_settings_t s = settings_get();
+  s.alarmProfile = lv_dropdown_get_selected(lv_event_get_target(e));
+  settings_set(&s);
+}
+
+static void range_event(lv_event_t* e) {
+  static const uint8_t r[] = {3, 6, 12, 0};
+  nav_settings_t s = settings_get();
+  s.alarmRangeNm = r[lv_dropdown_get_selected(lv_event_get_target(e)) & 3];
+  settings_set(&s);
+}
+
+static void bright_event(lv_event_t* e) {
+  nav_settings_t s = settings_get();
+  s.brightness = lv_slider_get_value(lv_event_get_target(e));
+  bsp_display_brightness_set(s.brightness);
+  if(lv_event_get_code(e) == LV_EVENT_RELEASED) settings_set(&s);
+}
+
+static void build(void);
+
+static void apply_rotation(void) {
+  static const lv_display_rotation_t rot[] = {LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_270, LV_DISPLAY_ROTATION_90};
+  lv_display_set_rotation(disp, rot[settings_get().rotation % 3]);
+}
+
+static void rebuild_async(void* arg) {
+  apply_rotation();
+  kb = NULL;
+  lv_obj_clean(lv_layer_top());
+  lv_obj_clean(lv_screen_active());
+  page = PAGE_SETUP;
+  build();
+}
+
+static void rot_event(lv_event_t* e) {
+  nav_settings_t s = settings_get();
+  uint8_t r = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+  if(r == s.rotation) return;
+  s.rotation = r;
+  settings_set(&s);
+  lv_async_call(rebuild_async, NULL);
+}
+
+static lv_obj_t* setup_row(lv_obj_t* parent, const char* label) {
+  lv_obj_t* row = box(parent);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 16, 0);
+  lv_obj_set_style_pad_row(row, 10, 0);
+  lv_obj_t* l = text(row, label, &lv_font_montserrat_28, C_DIM);
+  lv_obj_set_width(l, 300);
+  return row;
+}
+
+static void style_dropdown(lv_obj_t* d) {
+  lv_obj_set_width(d, 400);
+  lv_obj_set_style_text_font(d, &lv_font_montserrat_20, 0);
+  lv_obj_set_style_text_font(lv_dropdown_get_list(d), &lv_font_montserrat_20, 0);
+}
+
+static void build_setup(lv_obj_t* parent) {
+  nav_settings_t s = settings_get();
+  lv_obj_t* col = lv_obj_create(parent);
+  lv_obj_remove_style_all(col);
+  lv_obj_set_size(col, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_pad_all(col, 24, 0);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(col, 26, 0);
+  lv_obj_add_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t* r = setup_row(col, "Nome della barca");
+  taName = lv_textarea_create(r);
+  lv_textarea_set_one_line(taName, true);
+  lv_textarea_set_max_length(taName, NAV_NAME_LEN - 1);
+  char name[NAV_NAME_LEN];
+  settings_boat_name(name);
+  lv_textarea_set_text(taName, s.name[0] ? s.name : "");
+  lv_textarea_set_placeholder_text(taName, name);
+  lv_obj_set_width(taName, 400);
+  lv_obj_set_style_text_font(taName, &lv_font_montserrat_28, 0);
+  lv_obj_add_event_cb(taName, ta_event, LV_EVENT_ALL, NULL);
+
+  r = setup_row(col, "Trasmetti la posizione");
+  lv_obj_t* sw = lv_switch_create(r);
+  lv_obj_set_size(sw, 100, 50);
+  if(s.share) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(sw, share_event, LV_EVENT_VALUE_CHANGED, NULL);
+
+  r = setup_row(col, "Allarme collisione");
+  lv_obj_t* d = lv_dropdown_create(r);
+  lv_dropdown_set_options(d, "Porto: 0,05 nm, 2 min\nCosta: 0,1 nm, 5 min\nMare aperto: 0,5 nm, 10 min\nNotte: 1 nm, 20 min");
+  lv_dropdown_set_selected(d, s.alarmProfile);
+  style_dropdown(d);
+  lv_obj_add_event_cb(d, profile_event, LV_EVENT_VALUE_CHANGED, NULL);
+
+  r = setup_row(col, "Raggio dell'allarme");
+  d = lv_dropdown_create(r);
+  lv_dropdown_set_options(d, "3 nm\n6 nm\n12 nm\nNessun limite");
+  lv_dropdown_set_selected(d, s.alarmRangeNm == 6 ? 1 : s.alarmRangeNm == 12 ? 2 : s.alarmRangeNm == 0 ? 3 : 0);
+  style_dropdown(d);
+  lv_obj_add_event_cb(d, range_event, LV_EVENT_VALUE_CHANGED, NULL);
+
+  r = setup_row(col, "Orientamento");
+  static const char* rotNames[] = {"Verticale", "Orizzontale\n(girato a sinistra)", "Orizzontale\n(girato a destra)"};
+  for(int i = 0; i < 3; i++) {
+    lv_obj_t* b = lv_button_create(r);
+    lv_obj_set_style_bg_color(b, lv_color_hex(i == s.rotation ? C_OK : C_TILE), 0);
+    lv_obj_add_event_cb(b, rot_event, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_t* l = text(b, rotNames[i], &lv_font_montserrat_20, i == s.rotation ? C_BG : C_TEXT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(l);
+  }
+
+  r = setup_row(col, "Luminosita'");
+  lv_obj_t* sl = lv_slider_create(r);
+  lv_obj_set_width(sl, 400);
+  lv_slider_set_range(sl, 10, 100);
+  lv_slider_set_value(sl, s.brightness, LV_ANIM_OFF);
+  lv_obj_add_event_cb(sl, bright_event, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_add_event_cb(sl, bright_event, LV_EVENT_RELEASED, NULL);
+
+  lv_obj_t* info = text(col, "", &lv_font_montserrat_20, C_DIM);
+  lv_label_set_text(info, "Carte: microSD, cartella /tiles/z/x/y.jpg (le stesse del nodo Heltec e del T-Deck).\n"
+                          "Heltec V4 con il firmware modem: porta USB-A, oppure pin GPIO4 (TX) e GPIO5 (RX).");
+  lv_obj_set_width(info, LV_PCT(100));
+  lv_label_set_long_mode(info, LV_LABEL_LONG_WRAP);
+
+  kb = lv_keyboard_create(lv_layer_top());
+  lv_obj_set_size(kb, LV_PCT(100), LV_PCT(40));
+  lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_event_cb(kb, ta_event, LV_EVENT_READY, NULL);
+  lv_obj_add_event_cb(kb, ta_event, LV_EVENT_CANCEL, NULL);
+}
+
+// ---------- alarm banner ----------
+
+static void mute_click(lv_event_t* e) {
+  traffic_mute_alarms();
+  lv_obj_add_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void build_alarm(void) {
+  alarmBar = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(alarmBar, LV_PCT(96), LV_SIZE_CONTENT);
+  lv_obj_align(alarmBar, LV_ALIGN_TOP_MID, 0, 12);
+  lv_obj_set_style_bg_color(alarmBar, lv_color_hex(C_ALARM), 0);
+  lv_obj_set_style_border_width(alarmBar, 0, 0);
+  lv_obj_set_style_radius(alarmBar, 18, 0);
+  lv_obj_set_style_pad_all(alarmBar, 18, 0);
+  lv_obj_clear_flag(alarmBar, LV_OBJ_FLAG_SCROLLABLE);
+  alarmText = text(alarmBar, "", &lv_font_montserrat_28, 0xFFFFFF);
+  lv_obj_set_width(alarmText, LV_PCT(70));
+  lv_label_set_long_mode(alarmText, LV_LABEL_LONG_WRAP);
+  lv_obj_align(alarmText, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* b = lv_button_create(alarmBar);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x7F1D1D), 0);
+  lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_event_cb(b, mute_click, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* l = text(b, "Tacita 10 min", &lv_font_montserrat_20, 0xFFFFFF);
+  lv_obj_center(l);
+  lv_obj_add_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
+}
+
+// ---------- refresh, 4 times a second ----------
+
+static void refresh_status(const nav_state_t* s, int64_t now) {
+  if(s->utcValid) label_fmt(lblClock, "%02d:%02d:%02d UTC", s->utcH, s->utcM, s->utcS);
+  char b[48];
+  if(s->modemReady) { snprintf(b, sizeof(b), "LoRa %s", s->modemVia); pill_set(pillLora, C_OK, b); }
+  else if(s->modemLastUs) pill_set(pillLora, C_WARN, "LoRa ?");
   else pill_set(pillLora, C_OFF, "LoRa: nessun modem");
-  bool gpsOn = fresh(s.gpsLastUs, now, 5000000);
-  if(gpsOn && s.gpsFix) { snprintf(b, sizeof(b), "GPS %d sat", s.sats); pill_set(pillGps, C_OK, b); }
+  bool gpsOn = fresh(s->gpsLastUs, now, 5000000);
+  if(gpsOn && s->gpsFix) { snprintf(b, sizeof(b), "GPS %d sat", s->sats); pill_set(pillGps, C_OK, b); }
   else if(gpsOn) pill_set(pillGps, C_WARN, "GPS senza fix");
   else pill_set(pillGps, C_OFF, "GPS");
-  bool imuOn = fresh(s.imuLastUs, now, 3000000);
-  if(imuOn && s.hdgValid) { snprintf(b, sizeof(b), "Bussola cal %d", s.imuCal); pill_set(pillImu, C_OK, b); }
+  bool imuOn = fresh(s->imuLastUs, now, 3000000);
+  if(imuOn && s->hdgValid) { snprintf(b, sizeof(b), "Bussola cal %d", s->imuCal); pill_set(pillImu, s->imuCal >= 2 ? C_OK : C_WARN, b); }
   else if(imuOn) pill_set(pillImu, C_WARN, "Bussola senza prua");
   else pill_set(pillImu, C_OFF, "Bussola");
-  if(s.sdOk) { snprintf(b, sizeof(b), "SD %lu", (unsigned long)s.boxLines); pill_set(pillSd, C_OK, b); }
+  if(s->sdOk) { snprintf(b, sizeof(b), "SD %lu", (unsigned long)s->boxLines); pill_set(pillSd, C_OK, b); }
   else pill_set(pillSd, C_OFF, "SD assente");
+  char name[NAV_NAME_LEN];
+  settings_boat_name(name);
+  if(s->modemReady)
+    label_fmt(lblFoot, "%s  -  modem %s via %s, nodo %08lX, %.3f MHz, %lu trasmessi  -  %s", name, s->modemVersion,
+              s->modemVia, (unsigned long)s->modemId, s->loraMhz, (unsigned long)traffic_tx_count(), NAV_VERSION);
+  else
+    label_fmt(lblFoot, "%s  -  Heltec: porta USB-A o pin GPIO%d/GPIO%d  -  %s", name, CONFIG_NAV_MODEM_UART_TX,
+              CONFIG_NAV_MODEM_UART_RX, NAV_VERSION);
+}
 
-  // Instruments
-  bool fix = gpsOn && s.gpsFix;
-  if(fix) label_fmt(valSog, "%.1f kn", s.sog); else lv_label_set_text(valSog, "--");
-  if(fix && s.cog >= 0) label_fmt(valCog, "%03d°", (int)lroundf(s.cog) % 360); else lv_label_set_text(valCog, "--");
-  bool hdgOn = imuOn && s.hdgValid && fresh(s.imuLastUs, now, 3000000);
-  if(hdgOn) label_fmt(valHdg, "%03d°", (int)lroundf(s.hdg) % 360); else lv_label_set_text(valHdg, "--");
+static void refresh_instruments(const nav_state_t* s, int64_t now) {
+  bool gpsOn = fresh(s->gpsLastUs, now, 5000000), fix = gpsOn && s->gpsFix;
+  bool imuOn = fresh(s->imuLastUs, now, 3000000);
+  if(fix) label_fmt(valSog, "%.1f kn", s->sog); else lv_label_set_text(valSog, "--");
+  if(fix && s->cog >= 0) label_fmt(valCog, "%03d°", (int)lroundf(s->cog) % 360); else lv_label_set_text(valCog, "--");
+  if(imuOn && s->hdgValid) label_fmt(valHdg, "%03d°", (int)lroundf(s->hdg) % 360); else lv_label_set_text(valHdg, "--");
   if(imuOn) {
-    label_fmt(valRoll, "%d° %s", (int)lroundf(fabsf(s.roll)), s.roll > 0.5f ? "dr" : (s.roll < -0.5f ? "sx" : ""));
-    label_fmt(valRot, "%+d°/min", (int)lroundf(s.rot));
+    label_fmt(valRoll, "%d° %s", (int)lroundf(fabsf(s->roll)), s->roll > 0.5f ? "dr" : (s->roll < -0.5f ? "sx" : ""));
+    label_fmt(valRot, "%+d°/min", (int)lroundf(s->rot));
   } else {
     lv_label_set_text(valRoll, "--");
     lv_label_set_text(valRot, "--");
   }
-  label_fmt(valLora, "%lu", (unsigned long)s.rxPackets);
-  if(s.rxPackets) label_fmt(subLora, "ultimo %d dBm, SNR %.1f", s.lastRssi, s.lastSnr);
-  else lv_label_set_text(subLora, s.modemReady ? "in ascolto" : "");
-
+  label_fmt(valLora, "%lu", (unsigned long)s->rxPackets);
+  if(s->rxPackets) label_fmt(subLora, "ultimo %d dBm, SNR %.1f", s->lastRssi, s->lastSnr);
+  else lv_label_set_text(subLora, s->modemReady ? "in ascolto" : "");
   if(fix) {
-    fmt_coord(b, sizeof(b), s.lat, true);
-    fmt_coord(c, sizeof(c), s.lon, false);
+    char b[32], c[32];
+    fmt_coord(b, sizeof(b), s->lat, true);
+    fmt_coord(c, sizeof(c), s->lon, false);
     lv_label_set_text(valLat, b);
     lv_label_set_text(valLon, c);
-    label_fmt(subPos, "HDOP %.1f", s.hdop);
+    label_fmt(subPos, "HDOP %.1f", s->hdop);
   } else {
     lv_label_set_text(valLat, "--");
     lv_label_set_text(valLon, "--");
     lv_label_set_text(subPos, gpsOn ? "in attesa del fix" : "nessun GPS dal modem");
   }
-
-  if(s.modemReady)
-    label_fmt(lblFoot, "Navigate Core Basic P4 %s  -  modem %s via %s, nodo %08lX, %.3f MHz", NAV_VERSION,
-                          s.modemVersion, s.modemVia, (unsigned long)s.modemId, s.loraMhz);
-  else
-    label_fmt(lblFoot, "Navigate Core Basic P4 %s  -  Heltec: porta USB-A o pin TX GPIO%d, RX GPIO%d", NAV_VERSION,
-                          CONFIG_NAV_MODEM_UART_TX, CONFIG_NAV_MODEM_UART_RX);
 }
+
+static void refresh_boats(int n, const nav_state_t* s) {
+  if(n) lv_obj_add_flag(boatEmpty, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_clear_flag(boatEmpty, LV_OBJ_FLAG_HIDDEN);
+  lv_table_set_row_count(boatTable, n + 1);
+  for(int i = 0; i < n; i++) {
+    const target_t* t = &tgt[i];
+    char b[40];
+    snprintf(b, sizeof(b), "%s%s%s", t->alarm && !t->muted ? "! " : "", t->name, t->stale ? " (vecchio)" : "");
+    lv_table_set_cell_value(boatTable, i + 1, 0, b);
+    if(s->gpsFix) {
+      snprintf(b, sizeof(b), "%.2f", t->distNm); lv_table_set_cell_value(boatTable, i + 1, 1, b);
+      snprintf(b, sizeof(b), "%03d°", (int)lround(t->brg) % 360); lv_table_set_cell_value(boatTable, i + 1, 2, b);
+    } else {
+      lv_table_set_cell_value(boatTable, i + 1, 1, "-");
+      lv_table_set_cell_value(boatTable, i + 1, 2, "-");
+    }
+    snprintf(b, sizeof(b), "%.1f", t->sog); lv_table_set_cell_value(boatTable, i + 1, 3, b);
+    if(t->cpaValid) {
+      snprintf(b, sizeof(b), "%.2f", t->cpaNm); lv_table_set_cell_value(boatTable, i + 1, 4, b);
+      snprintf(b, sizeof(b), "%d:%02d", (int)(t->tcpaS / 60), (int)fmod(t->tcpaS, 60)); lv_table_set_cell_value(boatTable, i + 1, 5, b);
+    } else {
+      lv_table_set_cell_value(boatTable, i + 1, 4, "-");
+      lv_table_set_cell_value(boatTable, i + 1, 5, "-");
+    }
+  }
+}
+
+static void refresh(lv_timer_t* timer) {
+  static int tick = 0;
+  nav_state_t s = nav_snapshot();
+  int64_t now = esp_timer_get_time();
+  refresh_status(&s, now);
+  if(page == PAGE_INSTR) refresh_instruments(&s, now);
+  if(++tick % 4) return;  // the rest once a second
+  int n = traffic_copy(tgt, MAX_TARGETS);
+  if(n && tgt[0].alarm && !tgt[0].muted) {
+    label_fmt(alarmText, "COLLISIONE: %s a %.2f nm tra %d:%02d", tgt[0].name, tgt[0].cpaNm, (int)(tgt[0].tcpaS / 60),
+              (int)fmod(tgt[0].tcpaS, 60));
+    lv_obj_clear_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
+  }
+  if(page == PAGE_BOATS) refresh_boats(n, &s);
+  if(page == PAGE_CHART) chart_refresh();
+}
+
+// ---------- the whole screen ----------
 
 static void build(void) {
   lv_obj_t* scr = lv_screen_active();
   lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(scr, 0, 0);
+  lv_obj_set_style_pad_row(scr, 0, 0);
+  bool land = landscape();
 
-  // Header
-  lv_obj_t* title = lv_label_create(scr);
-  lv_label_set_text(title, "Navigate");
-  lv_obj_set_style_text_font(title, &lv_font_montserrat_48, 0);
-  lv_obj_set_style_text_color(title, lv_color_hex(C_TEXT), 0);
-  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 30, 24);
-  lblClock = lv_label_create(scr);
-  lv_label_set_text(lblClock, "--:--:-- UTC");
-  lv_obj_set_style_text_font(lblClock, &lv_font_montserrat_28, 0);
-  lv_obj_set_style_text_color(lblClock, lv_color_hex(C_DIM), 0);
-  lv_obj_align(lblClock, LV_ALIGN_TOP_RIGHT, -30, 36);
+  // Header: name, clock, status strip
+  lv_obj_t* head = box(scr);
+  lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_hor(head, 24, 0);
+  lv_obj_set_style_pad_ver(head, 12, 0);
+  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(head, 10, 0);
+  lv_obj_set_style_pad_column(head, 12, 0);
+  text(head, "Navigate", &lv_font_montserrat_48, C_TEXT);
+  lblClock = text(head, "--:--:-- UTC", &lv_font_montserrat_28, C_DIM);
+  pillLora = make_pill(head);
+  pillGps = make_pill(head);
+  pillImu = make_pill(head);
+  pillSd = make_pill(head);
+  if(land) lv_obj_move_to_index(lblClock, -1);  // landscape: everything on one line, the clock at the end
+  else lv_obj_add_flag(pillLora, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);  // portrait: the pills on a second line
 
-  // Status strip
-  lv_obj_t* strip = lv_obj_create(scr);
-  lv_obj_remove_style_all(strip);
-  lv_obj_set_size(strip, 760, 60);
-  lv_obj_align(strip, LV_ALIGN_TOP_MID, 0, 100);
-  lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  pillLora = make_pill(strip, "LoRa");
-  pillGps = make_pill(strip, "GPS");
-  pillImu = make_pill(strip, "Bussola");
-  pillSd = make_pill(strip, "SD");
+  // Pages
+  lv_obj_t* body = box(scr);
+  lv_obj_set_width(body, LV_PCT(100));
+  lv_obj_set_flex_grow(body, 1);
+  for(int i = 0; i < PAGES; i++) {
+    pages[i] = box(body);
+    lv_obj_set_size(pages[i], LV_PCT(100), LV_PCT(100));
+  }
+  chart_create(pages[PAGE_CHART]);
+  build_instruments(pages[PAGE_INSTR]);
+  build_boats(pages[PAGE_BOATS]);
+  build_setup(pages[PAGE_SETUP]);
 
-  // Instruments: 2 columns x 3 rows
-  lv_obj_t* grid = lv_obj_create(scr);
-  lv_obj_remove_style_all(grid);
-  lv_obj_set_size(grid, 760, 790);
-  lv_obj_align(grid, LV_ALIGN_TOP_MID, 0, 180);
-  static int32_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static int32_t rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(grid, cols, rows);
-  lv_obj_set_style_pad_column(grid, 20, 0);
-  lv_obj_set_style_pad_row(grid, 20, 0);
-  struct { const char* t; lv_obj_t** v; lv_obj_t** s; } tiles[] = {
-    {"VELOCITA'", &valSog, NULL}, {"ROTTA", &valCog, NULL},
-    {"PRUA", &valHdg, NULL},      {"SBANDAMENTO", &valRoll, NULL},
-    {"ACCOSTATA", &valRot, NULL}, {"PACCHETTI LORA", &valLora, &subLora},
-  };
-  for(int i = 0; i < 6; i++) {
-    lv_obj_t* t = make_tile(grid, tiles[i].t, tiles[i].v, tiles[i].s);
-    lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, i % 2, 1, LV_GRID_ALIGN_STRETCH, i / 2, 1);
+  lblFoot = text(scr, "", &lv_font_montserrat_20, C_DIM);
+  lv_obj_set_style_pad_hor(lblFoot, 16, 0);
+  lv_obj_set_style_pad_top(lblFoot, 6, 0);
+  lv_label_set_long_mode(lblFoot, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(lblFoot, LV_PCT(100));
+
+  // Navigation bar
+  lv_obj_t* bar = box(scr);
+  lv_obj_set_size(bar, LV_PCT(100), 96);
+  lv_obj_set_style_pad_all(bar, 10, 0);
+  lv_obj_set_style_pad_column(bar, 10, 0);
+  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  static const char* names[PAGES] = {LV_SYMBOL_IMAGE "  Carta", LV_SYMBOL_EYE_OPEN "  Strumenti", LV_SYMBOL_LIST "  Barche",
+                                     LV_SYMBOL_SETTINGS "  Impostazioni"};
+  for(int i = 0; i < PAGES; i++) {
+    navBtn[i] = lv_button_create(bar);
+    lv_obj_set_flex_grow(navBtn[i], 1);
+    lv_obj_set_height(navBtn[i], LV_PCT(100));
+    lv_obj_set_style_radius(navBtn[i], 14, 0);
+    lv_obj_add_event_cb(navBtn[i], nav_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_t* l = text(navBtn[i], names[i], &lv_font_montserrat_20, C_TEXT);
+    lv_obj_center(l);
   }
 
-  // Position
-  lv_obj_t* pos = make_tile(scr, "POSIZIONE", &valLat, &subPos);
-  lv_obj_set_size(pos, 760, 230);
-  lv_obj_align(pos, LV_ALIGN_TOP_MID, 0, 990);
-  lv_obj_set_style_text_font(valLat, &lv_font_montserrat_48, 0);
-  lv_obj_align(valLat, LV_ALIGN_LEFT_MID, 0, -12);
-  valLon = lv_label_create(pos);
-  lv_label_set_text(valLon, "--");
-  lv_obj_set_style_text_font(valLon, &lv_font_montserrat_48, 0);
-  lv_obj_set_style_text_color(valLon, lv_color_hex(C_TEXT), 0);
-  lv_obj_align(valLon, LV_ALIGN_LEFT_MID, 0, 50);
-  lv_obj_align(subPos, LV_ALIGN_TOP_RIGHT, 0, 4);
-
-  lblFoot = lv_label_create(scr);
-  lv_obj_set_style_text_font(lblFoot, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(lblFoot, lv_color_hex(C_DIM), 0);
-  lv_label_set_text(lblFoot, "");
-  lv_obj_align(lblFoot, LV_ALIGN_BOTTOM_MID, 0, -16);
-
-  lv_timer_create(refresh, 250, NULL);
-  refresh(NULL);
+  build_alarm();
+  show_page(page);
 }
 
 void ui_start(void) {
-  lv_display_t* disp = bsp_display_start();
+  disp = bsp_display_start();
   if(!disp) {
     ESP_LOGE(TAG, "screen did not start");
     return;
   }
-  bsp_display_backlight_on();
+  nav_settings_t s = settings_get();
+  bsp_display_brightness_set(s.brightness);
   bsp_display_lock(0);
+  apply_rotation();
   build();
+  lv_timer_create(refresh, 250, NULL);
   bsp_display_unlock();
   ESP_LOGI(TAG, "screen ready");
 }
