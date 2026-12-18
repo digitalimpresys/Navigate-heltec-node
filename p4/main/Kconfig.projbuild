@@ -1,0 +1,18 @@
+menu "Navigate P4"
+
+    config NAV_MODEM_UART_TX
+        int "GPIO of the P4 going to the Heltec RX (Heltec GPIO44)"
+        default 4
+        help
+            The Heltec V4 with the Navigate Core modem firmware (0.4.0 or later) repeats every line on
+            its UART0: Heltec TX = GPIO43, Heltec RX = GPIO44. Wire P4 TX -> Heltec 44, P4 RX <- Heltec 43, GND.
+
+    config NAV_MODEM_UART_RX
+        int "GPIO of the P4 coming from the Heltec TX (Heltec GPIO43)"
+        default 5
+
+    config NAV_MODEM_BAUD
+        int "Modem baud rate"
+        default 115200
+
+endmenu

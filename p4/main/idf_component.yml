@@ -1,0 +1,6 @@
+dependencies:
+  idf: ">=5.3"
+  # Waveshare ESP32-P4-Module-DEV-KIT board support: MIPI-DSI screen (JD9365 for the 10.1-DSI-TOUCH-A),
+  # GT911-compatible touch (the screen's GT9271), microSD, LVGL port
+  cfscn/esp32_p4_module_dev_kit: "1.1.8"
+  lvgl/lvgl: "~9.2.0"
