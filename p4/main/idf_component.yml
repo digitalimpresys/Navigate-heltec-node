@@ -4,3 +4,5 @@ dependencies:
   # GT911-compatible touch (the screen's GT9271), microSD, LVGL port
   # (local copy in p4/components/esp32_p4_module_dev_kit)
   lvgl/lvgl: "~9.2.0"
+  # 2.9 uses a DSI callback name (on_frame_buf_complete) that ESP-IDF 5.5 does not have
+  espressif/esp_lvgl_port: "~2.6.0"
