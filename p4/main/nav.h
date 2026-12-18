@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.2.1-p4"
+#define NAV_VERSION "0.5.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -53,6 +53,77 @@ static inline nav_state_t nav_snapshot(void) {
 
 // modem.c
 void modem_start(void);
+void modem_send(const char* text);   // one line to the modem, ending in \n
+
+// settings.c: kept in flash (NVS)
+#define NAV_NAME_LEN 12               // 11 characters + terminator, as in the LoRa packet
+typedef struct {
+  char name[NAV_NAME_LEN];            // empty = "P4-xxxx" from the node id
+  bool share;                         // transmit our position over LoRa
+  uint8_t rotation;                   // 0 = portrait, 1 = landscape (screen turned left), 2 = landscape (turned right)
+  uint8_t alarmProfile;               // 0 harbour, 1 coastal, 2 open sea, 3 night
+  uint8_t alarmRangeNm;               // 0 (no limit), 3, 6, 12
+  uint8_t zoom;                       // chart zoom level
+  uint8_t brightness;                 // screen, percent
+  uint8_t chartUp;                    // 0 north up, 1 course up, 2 heading up
+} nav_settings_t;
+void settings_load(void);
+nav_settings_t settings_get(void);
+void settings_set(const nav_settings_t* s); // stores and applies
+void settings_boat_name(char* out);         // the name sent over LoRa
+extern const float ALARM_CPA_NM[4];
+extern const uint16_t ALARM_TCPA_MIN[4];
+
+// traffic.c: the other boats from the LoRa packets, our own position packets, mesh relays, collision alarm
+#define MAX_TARGETS 30
+typedef struct {
+  uint32_t id;
+  char name[NAV_NAME_LEN];
+  uint8_t type;                       // 0 boat, 1 person, 2 object
+  bool simulated, relayed, stale;
+  double lat, lon;
+  float cog, sog;
+  int64_t lastUs;
+  int rssi;
+  bool cpaValid, alarm, muted;
+  double cpaNm, tcpaS, distNm, brg;
+} target_t;
+void traffic_start(void);
+void traffic_rx(const char* hex, int rssi);      // an RX line from the modem
+void traffic_tx_result(bool ok);                 // TXOK / TXERR / BUSY / DUTY from the modem
+int traffic_copy(target_t* out, int max);        // the current targets, worst alarm first
+void traffic_mute_alarms(void);                  // silence the alarms of the boats now alarming, 10 minutes
+uint32_t traffic_tx_count(void);
+float nav_heading(void);                         // compass heading if fresh, else the last GPS course
+
+#include "lvgl.h"
+// Chat over LoRa ('N','M' packets, as nav_messages.h of the Heltec node and the T-Deck), in traffic.c
+#define MSG_TEXT_LEN 64
+enum { MSG_INCOMING, MSG_PENDING, MSG_SENT, MSG_DELIVERED, MSG_READ, MSG_NO_ANSWER };
+typedef struct {
+  bool mine, toAll, unread;
+  uint32_t peer;                      // the other node (ours to everybody: 0)
+  char peerName[NAV_NAME_LEN];
+  char text[MSG_TEXT_LEN];
+  uint8_t number, status, tries;
+  int64_t nextTry, us;
+} chat_msg_t;
+void chat_send(uint32_t to, const char* toName, const char* text);  // to = 0: everybody
+int chat_copy(chat_msg_t* out, int max);                             // oldest first
+uint32_t chat_stamp(void);                                           // changes when the list changes
+int chat_unread(void);
+void chat_mark_all_read(void);                                       // tells the senders "read"
+
+// tiles.c: chart tiles from the microSD, decoded by the hardware JPEG decoder and kept in PSRAM
+void tiles_new_frame(void);
+const void* tiles_get(int z, int x, int y);   // an image source (decoded tile or "S:" file path), NULL if none
+
+// chart.c
+lv_obj_t* chart_create(lv_obj_t* parent);
+// compass.c
+lv_obj_t* compass_create(lv_obj_t* parent);
+void compass_refresh(void);
+void chart_refresh(void);
 // nmea.c: one sentence ("$GNRMC,..."), checksum checked; updates g_nav (call with the lock NOT held)
 bool nmea_checksum_ok(const char* s);
 void nmea_gps(const char* s);

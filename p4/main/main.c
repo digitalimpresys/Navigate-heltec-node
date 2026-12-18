@@ -23,7 +23,9 @@ void app_main(void) {
     nvs_flash_init();
   }
   ESP_LOGI(TAG, "Navigate Core Basic P4 %s", NAV_VERSION);
-  ui_start();
+  settings_load();
+  traffic_start();  // before the screen: the chart asks for the boats as soon as it is built
   blackbox_start();
+  ui_start();
   modem_start();
 }
