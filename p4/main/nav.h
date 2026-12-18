@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.1.0-p4"
+#define NAV_VERSION "0.2.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -16,6 +16,8 @@ typedef struct {
   uint32_t rxPackets, txOk, txErr;
   int lastRssi;
   float lastSnr;
+  char modemVia[8];           // "USB" or "UART": where the last line came from
+  char modemVia[8];           // "USB" or "UART": where the last line came from
   // GPS (RMC and GGA from the modem)
   bool gpsFix;
   double lat, lon;

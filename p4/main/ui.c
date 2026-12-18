@@ -135,10 +135,10 @@ static void refresh(lv_timer_t* t) {
   }
 
   if(s.modemReady)
-    lv_label_set_text_fmt(lblFoot, "Navigate Core Basic P4 %s  -  modem %s, nodo %08lX, %.3f MHz", NAV_VERSION,
-                          s.modemVersion, (unsigned long)s.modemId, s.loraMhz);
+    lv_label_set_text_fmt(lblFoot, "Navigate Core Basic P4 %s  -  modem %s via %s, nodo %08lX, %.3f MHz", NAV_VERSION,
+                          s.modemVersion, s.modemVia, (unsigned long)s.modemId, s.loraMhz);
   else
-    lv_label_set_text_fmt(lblFoot, "Navigate Core Basic P4 %s  -  Heltec: TX GPIO%d, RX GPIO%d", NAV_VERSION,
+    lv_label_set_text_fmt(lblFoot, "Navigate Core Basic P4 %s  -  Heltec: porta USB-A o pin TX GPIO%d, RX GPIO%d", NAV_VERSION,
                           CONFIG_NAV_MODEM_UART_TX, CONFIG_NAV_MODEM_UART_RX);
 }
 

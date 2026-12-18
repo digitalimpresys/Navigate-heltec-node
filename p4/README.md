@@ -12,7 +12,12 @@ does the radio work on a UART: LoRa, its GPS and the Giroscopio Esp-Now (ESP-NOW
 - black box on the microSD: `/navigate/box.csv`, one line every 10 s with a GPS fix;
 - not yet: chart, other boats from the LoRa packets, collision alarm, WiFi and the web app.
 
-## Wiring the Heltec V4
+## Connecting the Heltec V4
+
+**USB (0.2):** the Heltec V4 in the P4 board's USB-A port. Its ESP32-S3 USB is a CDC-ACM serial port; the
+cable also powers the Heltec. Plugged in or out at any time.
+
+**Or three wires:**
 
 The modem repeats every line on its UART0 (115200 baud) as well as on USB.
 
