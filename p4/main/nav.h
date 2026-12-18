@@ -17,7 +17,6 @@ typedef struct {
   int lastRssi;
   float lastSnr;
   char modemVia[8];           // "USB" or "UART": where the last line came from
-  char modemVia[8];           // "USB" or "UART": where the last line came from
   // GPS (RMC and GGA from the modem)
   bool gpsFix;
   double lat, lon;
