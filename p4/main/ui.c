@@ -552,7 +552,15 @@ static void build(void) {
 }
 
 void ui_start(void) {
-  disp = bsp_display_start();
+  // As bsp_display_start(), with a bigger stack for the LVGL task: decoding the JPEG chart tiles needs it
+  bsp_display_cfg_t cfg = {
+    .lvgl_port_cfg = ESP_LVGL_PORT_INIT_CONFIG(),
+    .buffer_size = BSP_LCD_DRAW_BUFF_SIZE,
+    .double_buffer = BSP_LCD_DRAW_BUFF_DOUBLE,
+    .flags = { .buff_dma = true, .buff_spiram = false, .sw_rotate = true },
+  };
+  cfg.lvgl_port_cfg.task_stack = 32768;
+  disp = bsp_display_start_with_config(&cfg);
   if(!disp) {
     ESP_LOGE(TAG, "screen did not start");
     return;
