@@ -24,7 +24,7 @@ jobs:
           esp_idf_version: v5.5.2
           target: esp32p4
           path: p4
-          command: idf.py build && cd build && python -m esptool --chip esp32p4 merge_bin -o ../navigate-p4.bin @flash_args
+          command: idf.py build && grep -E "ESP32P4_(REV_MIN|SELECTS)" sdkconfig && cd build && python -m esptool --chip esp32p4 merge_bin -o ../navigate-p4.bin @flash_args
 
       - name: Pre-release
         env:
