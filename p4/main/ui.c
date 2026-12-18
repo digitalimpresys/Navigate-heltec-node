@@ -317,9 +317,9 @@ static void refresh_chat(int nTargets) {
     lv_obj_clear_flag(bub, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(bub, LV_FLEX_FLOW_COLUMN);
     if(m->mine) lv_obj_set_style_margin_left(bub, lv_obj_get_width(chatList) / 5, 0);  // ours on the right
-    char h[96];
+    char h[128];
     int mins = (int)((now - m->us) / 60000000);
-    char age[16];
+    char age[24];
     if(mins < 1) strcpy(age, "ora"); else snprintf(age, sizeof(age), "%d min fa", mins);
     if(m->mine) snprintf(h, sizeof(h), "Io -> %s   %s   %s", m->toAll ? "tutti" : m->peerName, age, status_text(m));
     else snprintf(h, sizeof(h), "%s%s   %s", m->peerName, m->toAll ? " -> tutti" : " -> me", age);
