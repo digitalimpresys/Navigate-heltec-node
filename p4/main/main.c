@@ -26,6 +26,7 @@ void app_main(void) {
   settings_load();
   traffic_start();  // before the screen: the chart asks for the boats as soon as it is built
   blackbox_start();
+  route_init();     // after the microSD: route and track from the card
   ui_start();
   modem_start();
 }
