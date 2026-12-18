@@ -23,7 +23,7 @@
 #define C_OFF 0x55657A
 #define C_ALARM 0xE53935
 
-enum { PAGE_CHART, PAGE_INSTR, PAGE_BOATS, PAGE_SETUP, PAGES };
+enum { PAGE_CHART, PAGE_INSTR, PAGE_COMPASS, PAGE_BOATS, PAGE_CHAT, PAGE_SETUP, PAGES };
 
 static const char* TAG = "ui";
 static lv_display_t* disp;
@@ -35,6 +35,12 @@ static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora
 static lv_obj_t *boatTable, *boatEmpty;
 static lv_obj_t *alarmBar, *alarmText;
 static lv_obj_t *taName, *kb;
+static lv_obj_t *chatList, *chatTa, *chatTo, *navChatLabel;
+static uint32_t chatShownStamp = 0xFFFFFFFF;
+static uint32_t chatToIds[MAX_TARGETS + 1];
+static char chatToNames[MAX_TARGETS + 1][NAV_NAME_LEN];
+static int chatToCount = 0;
+static chat_msg_t chatBuf[30];
 static target_t tgt[MAX_TARGETS];
 
 // lv_label_set_text_fmt goes through LVGL's own printf, which may lack floats: use the C library
@@ -124,6 +130,8 @@ static void show_page(int p) {
   }
   if(kb) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
   if(p == PAGE_CHART) chart_refresh();
+  if(p == PAGE_COMPASS) compass_refresh();
+  if(p == PAGE_CHAT) chatShownStamp = 0xFFFFFFFF;
 }
 
 static void nav_click(lv_event_t* e) { show_page((int)(intptr_t)lv_event_get_user_data(e)); }
@@ -183,6 +191,145 @@ static void build_boats(lv_obj_t* parent) {
   lv_table_set_row_count(boatTable, 1);
   boatEmpty = text(parent, "Nessuna barca ricevuta in LoRa", &lv_font_montserrat_28, C_DIM);
   lv_obj_center(boatEmpty);
+}
+
+
+// ---------- chat ----------
+
+static const char* status_text(const chat_msg_t* m) {
+  switch(m->status) {
+    case MSG_PENDING: return "invio...";
+    case MSG_SENT: return "inviato";
+    case MSG_DELIVERED: return "ricevuto";
+    case MSG_READ: return "letto";
+    case MSG_NO_ANSWER: return "nessuna risposta";
+    default: return "";
+  }
+}
+
+static void chat_send_click(lv_event_t* e) {
+  const char* t = lv_textarea_get_text(chatTa);
+  if(!t || !*t) return;
+  int sel = lv_dropdown_get_selected(chatTo);
+  if(sel < 0 || sel >= chatToCount) sel = 0;
+  chat_send(chatToIds[sel], chatToNames[sel], t);
+  lv_textarea_set_text(chatTa, "");
+  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  chatShownStamp = 0xFFFFFFFF;
+}
+
+static void chat_ta_event(lv_event_t* e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
+    lv_keyboard_set_textarea(kb, chatTa);
+    lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  } else if(code == LV_EVENT_READY) {
+    chat_send_click(e);
+  } else if(code == LV_EVENT_CANCEL || code == LV_EVENT_DEFOCUSED) {
+    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void build_chat(lv_obj_t* parent) {
+  lv_obj_set_style_pad_all(parent, 12, 0);
+  lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(parent, 10, 0);
+  chatList = lv_obj_create(parent);
+  lv_obj_remove_style_all(chatList);
+  lv_obj_set_width(chatList, LV_PCT(100));
+  lv_obj_set_flex_grow(chatList, 1);
+  lv_obj_set_flex_flow(chatList, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(chatList, 10, 0);
+  lv_obj_add_flag(chatList, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* row = box(parent);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 10, 0);
+  chatTo = lv_dropdown_create(row);
+  lv_obj_set_width(chatTo, 220);
+  lv_obj_set_style_text_font(chatTo, &lv_font_montserrat_20, 0);
+  lv_obj_set_style_text_font(lv_dropdown_get_list(chatTo), &lv_font_montserrat_20, 0);
+  lv_dropdown_set_options(chatTo, "A tutti");
+  chatToCount = 1;
+  chatToIds[0] = 0;
+  strcpy(chatToNames[0], "");
+  chatTa = lv_textarea_create(row);
+  lv_textarea_set_one_line(chatTa, true);
+  lv_textarea_set_max_length(chatTa, MSG_TEXT_LEN - 1);
+  lv_textarea_set_placeholder_text(chatTa, "Messaggio");
+  lv_obj_set_flex_grow(chatTa, 1);
+  lv_obj_set_style_text_font(chatTa, &lv_font_montserrat_28, 0);
+  lv_obj_add_event_cb(chatTa, chat_ta_event, LV_EVENT_ALL, NULL);
+  lv_obj_t* b = lv_button_create(row);
+  lv_obj_set_size(b, 110, 64);
+  lv_obj_set_style_bg_color(b, lv_color_hex(C_OK), 0);
+  lv_obj_add_event_cb(b, chat_send_click, LV_EVENT_CLICKED, NULL);
+  lv_obj_center(text(b, LV_SYMBOL_UPLOAD, &lv_font_montserrat_28, C_BG));
+  chatShownStamp = 0xFFFFFFFF;
+}
+
+// Recipients: everybody, then the boats heard now
+static void chat_update_recipients(int n) {
+  if(lv_dropdown_is_open(chatTo)) return;
+  bool same = chatToCount == n + 1;
+  for(int i = 0; same && i < n; i++) same = chatToIds[i + 1] == tgt[i].id && !strcmp(chatToNames[i + 1], tgt[i].name);
+  if(same) return;
+  uint32_t selId = chatToIds[lv_dropdown_get_selected(chatTo) % (chatToCount ? chatToCount : 1)];
+  char opts[(MAX_TARGETS + 1) * (NAV_NAME_LEN + 1) + 16] = "A tutti";
+  chatToCount = 1;
+  int sel = 0;
+  for(int i = 0; i < n && chatToCount <= MAX_TARGETS; i++) {
+    chatToIds[chatToCount] = tgt[i].id;
+    strcpy(chatToNames[chatToCount], tgt[i].name);
+    strcat(opts, "\n");
+    strcat(opts, tgt[i].name);
+    if(tgt[i].id == selId) sel = chatToCount;
+    chatToCount++;
+  }
+  lv_dropdown_set_options(chatTo, opts);
+  lv_dropdown_set_selected(chatTo, sel);
+}
+
+static void refresh_chat(int nTargets) {
+  chat_update_recipients(nTargets);
+  if(chat_unread()) chat_mark_all_read();
+  uint32_t st = chat_stamp();
+  if(st == chatShownStamp) return;
+  chatShownStamp = st;
+  lv_obj_clean(chatList);
+  int n = chat_copy(chatBuf, 30);
+  int64_t now = esp_timer_get_time();
+  if(!n) {
+    lv_obj_t* l = text(chatList, "Nessun messaggio. Scriva qui sotto: \"A tutti\" o a una barca ricevuta in LoRa.", &lv_font_montserrat_20, C_DIM);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  }
+  for(int i = 0; i < n; i++) {
+    const chat_msg_t* m = &chatBuf[i];
+    lv_obj_t* bub = lv_obj_create(chatList);
+    lv_obj_set_width(bub, LV_PCT(80));
+    lv_obj_set_height(bub, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(bub, 16, 0);
+    lv_obj_set_style_border_width(bub, 0, 0);
+    lv_obj_set_style_pad_all(bub, 12, 0);
+    lv_obj_set_style_bg_color(bub, lv_color_hex(m->mine ? 0x1D4D3A : C_TILE), 0);
+    lv_obj_clear_flag(bub, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(bub, LV_FLEX_FLOW_COLUMN);
+    if(m->mine) lv_obj_set_style_margin_left(bub, lv_obj_get_width(chatList) / 5, 0);  // ours on the right
+    char h[96];
+    int mins = (int)((now - m->us) / 60000000);
+    char age[16];
+    if(mins < 1) strcpy(age, "ora"); else snprintf(age, sizeof(age), "%d min fa", mins);
+    if(m->mine) snprintf(h, sizeof(h), "Io -> %s   %s   %s", m->toAll ? "tutti" : m->peerName, age, status_text(m));
+    else snprintf(h, sizeof(h), "%s%s   %s", m->peerName, m->toAll ? " -> tutti" : " -> me", age);
+    text(bub, h, &lv_font_montserrat_20, C_DIM);
+    lv_obj_t* t = text(bub, m->text, &lv_font_montserrat_28, C_TEXT);
+    lv_obj_set_width(t, LV_PCT(100));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+  }
+  lv_obj_update_layout(chatList);
+  lv_obj_scroll_to_y(chatList, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
 // ---------- settings ----------
@@ -469,6 +616,7 @@ static void refresh(lv_timer_t* timer) {
   int64_t now = esp_timer_get_time();
   refresh_status(&s, now);
   if(page == PAGE_INSTR) refresh_instruments(&s, now);
+  if(page == PAGE_COMPASS) compass_refresh();
   if(++tick % 4) return;  // the rest once a second
   int n = traffic_copy(tgt, MAX_TARGETS);
   if(n && tgt[0].alarm && !tgt[0].muted) {
@@ -479,6 +627,10 @@ static void refresh(lv_timer_t* timer) {
     lv_obj_add_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
   }
   if(page == PAGE_BOATS) refresh_boats(n, &s);
+  if(page == PAGE_CHAT) refresh_chat(n);
+  int unread = chat_unread();
+  label_fmt(navChatLabel, unread ? LV_SYMBOL_ENVELOPE "\nChat (%d)" : LV_SYMBOL_ENVELOPE "\nChat", unread);
+  lv_obj_set_style_text_color(navChatLabel, lv_color_hex(unread ? C_WARN : C_TEXT), 0);
   if(page == PAGE_CHART) chart_refresh();
 }
 
@@ -521,7 +673,9 @@ static void build(void) {
   }
   chart_create(pages[PAGE_CHART]);
   build_instruments(pages[PAGE_INSTR]);
+  compass_create(pages[PAGE_COMPASS]);
   build_boats(pages[PAGE_BOATS]);
+  build_chat(pages[PAGE_CHAT]);
   build_setup(pages[PAGE_SETUP]);
 
   lblFoot = text(scr, "", &lv_font_montserrat_20, C_DIM);
@@ -532,35 +686,36 @@ static void build(void) {
 
   // Navigation bar
   lv_obj_t* bar = box(scr);
-  lv_obj_set_size(bar, LV_PCT(100), 96);
+  lv_obj_set_size(bar, LV_PCT(100), 100);
   lv_obj_set_style_pad_all(bar, 10, 0);
   lv_obj_set_style_pad_column(bar, 10, 0);
   lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-  static const char* names[PAGES] = {LV_SYMBOL_IMAGE "  Carta", LV_SYMBOL_EYE_OPEN "  Strumenti", LV_SYMBOL_LIST "  Barche",
-                                     LV_SYMBOL_SETTINGS "  Impostazioni"};
+  static const char* names[PAGES] = {LV_SYMBOL_IMAGE "\nCarta", LV_SYMBOL_EYE_OPEN "\nStrumenti", LV_SYMBOL_GPS "\nBussola",
+                                     LV_SYMBOL_LIST "\nBarche", LV_SYMBOL_ENVELOPE "\nChat", LV_SYMBOL_SETTINGS "\nOpzioni"};
   for(int i = 0; i < PAGES; i++) {
     navBtn[i] = lv_button_create(bar);
     lv_obj_set_flex_grow(navBtn[i], 1);
     lv_obj_set_height(navBtn[i], LV_PCT(100));
     lv_obj_set_style_radius(navBtn[i], 14, 0);
     lv_obj_add_event_cb(navBtn[i], nav_click, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_set_style_pad_all(navBtn[i], 4, 0);
     lv_obj_t* l = text(navBtn[i], names[i], &lv_font_montserrat_20, C_TEXT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
+    if(i == PAGE_CHAT) navChatLabel = l;
   }
 
   build_alarm();
   show_page(page);
 }
 
-// When the screen is turned, both LVGL and the LVGL port turn the touch points: turned twice they land half a
-// turn away (touch top left to press bottom right). One half turn here, on the raw points, puts them back.
+// The touch points came half a turn away from the picture (touch top left to press bottom right), in every
+// orientation: one half turn here, on the raw points, puts them back.
 static lv_indev_read_cb_t touchRead;
 static void touch_read(lv_indev_t* indev, lv_indev_data_t* data) {
   touchRead(indev, data);
-  if(lv_display_get_rotation(disp) != LV_DISPLAY_ROTATION_0) {
-    data->point.x = BSP_LCD_H_RES - 1 - data->point.x;
-    data->point.y = BSP_LCD_V_RES - 1 - data->point.y;
-  }
+  data->point.x = BSP_LCD_H_RES - 1 - data->point.x;
+  data->point.y = BSP_LCD_V_RES - 1 - data->point.y;
 }
 
 static void touch_log(lv_event_t* e) {

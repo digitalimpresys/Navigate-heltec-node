@@ -90,19 +90,22 @@ static bool already_seen(uint32_t id, uint8_t seq) {
   return false;
 }
 
+static void msg_receive(const uint8_t* data, size_t len);
+
 static void sanitize(char* s) {
   for(; *s; s++) if((unsigned char)*s < 32 || (unsigned char)*s > 126 || *s == '"' || *s == '\\') *s = '?';
 }
 
 void traffic_rx(const char* hex, int rssi) {
-  uint8_t b[64];
+  uint8_t b[128];
   size_t n = 0;
   while(hex[0] && hex[1] && hex[0] != ' ' && n < sizeof(b)) {
     char h[3] = {hex[0], hex[1], 0};
     b[n++] = (uint8_t)strtoul(h, NULL, 16);
     hex += 2;
   }
-  if(n != sizeof(traffic_packet_t) || b[0] != 'N' || b[1] != 'P' || b[2] != 1) return; // chat and others: later
+  if(n >= 4 && b[0] == 'N' && b[1] == 'M') { msg_receive(b, n); return; }
+  if(n != sizeof(traffic_packet_t) || b[0] != 'N' || b[1] != 'P' || b[2] != 1) return;
   traffic_packet_t p;
   memcpy(&p, b, sizeof(p));
   nav_state_t s = nav_snapshot();
@@ -161,15 +164,233 @@ void traffic_tx_result(bool ok) {
 
 uint32_t traffic_tx_count(void) { return txCount; }
 
-static void send_packet(const traffic_packet_t* p) {
-  char line[4 + 2 * sizeof(*p) + 2];
+static void send_bytes(const uint8_t* b, size_t len) {
+  char line[4 + 2 * 128 + 2];
+  if(len > 128) return;
   strcpy(line, "TX ");
-  const uint8_t* b = (const uint8_t*)p;
-  for(size_t i = 0; i < sizeof(*p); i++) sprintf(line + 3 + 2 * i, "%02X", b[i]);
+  for(size_t i = 0; i < len; i++) sprintf(line + 3 + 2 * i, "%02X", b[i]);
   strcat(line, "\n");
   txBusy = true;
   txStartUs = now_us();
   modem_send(line);
+}
+
+static void send_packet(const traffic_packet_t* p) { send_bytes((const uint8_t*)p, sizeof(*p)); }
+
+
+// ---------- chat ----------
+
+#define MSG_KIND_TEXT 0
+#define MSG_KIND_RECEIVED 1
+#define MSG_KIND_READ 2
+#define MSG_RETRY_US 7000000LL
+#define MSG_TRIES 4
+#define MSG_KEEP 30
+#define MSG_DEDUP_MARK 0x4D534721UL
+
+typedef struct __attribute__((packed)) {
+  uint8_t magic[2];   // 'N','M'
+  uint8_t version;    // 1
+  uint8_t ttl;
+  uint32_t id;        // sender
+  uint8_t seq;        // transmission number, for the mesh
+  uint8_t kind;       // MSG_KIND_*
+  uint32_t to;        // receiver, 0 = everybody
+  uint8_t ref;        // message number
+  char name[NAV_NAME_LEN];
+  char text[MSG_TEXT_LEN];  // only the used part is transmitted
+} msg_packet_t;
+#define MSG_HEADER_LEN (sizeof(msg_packet_t) - MSG_TEXT_LEN)
+_Static_assert(MSG_HEADER_LEN == 27, "message header must be 27 bytes");
+
+typedef struct { msg_packet_t pkt; uint8_t len; int64_t due; bool used; } msg_queued_t;
+
+static chat_msg_t chats[MSG_KEEP];
+static int nChats = 0;
+static msg_queued_t msgControl[6], msgRelay[3];
+static uint8_t msgSeq, msgNumber;
+static bool msgInit = false;
+static uint32_t chatChanges = 0;
+
+static void msg_counters(void) {
+  if(msgInit) return;
+  msgInit = true;
+  msgSeq = esp_random() & 0xFF;
+  msgNumber = esp_random() & 0xFF;
+}
+
+static void msg_clean(char* t) { for(; *t; t++) if(*t < ' ' || *t > '~') *t = '?'; }
+
+static chat_msg_t* chat_add(void) {
+  if(nChats == MSG_KEEP) { memmove(&chats[0], &chats[1], sizeof(chats[0]) * (MSG_KEEP - 1)); nChats--; }
+  chat_msg_t* m = &chats[nChats++];
+  memset(m, 0, sizeof(*m));
+  chatChanges++;
+  return m;
+}
+
+static void msg_header(msg_packet_t* p, uint8_t kind, uint32_t to, uint8_t ref) {
+  msg_counters();
+  nav_state_t s = nav_snapshot();
+  memset(p, 0, sizeof(*p));
+  p->magic[0] = 'N'; p->magic[1] = 'M';
+  p->version = 1;
+  p->ttl = MESH_TTL;
+  p->id = s.modemId;
+  p->seq = msgSeq++;
+  p->kind = kind;
+  p->to = to;
+  p->ref = ref;
+  settings_boat_name(p->name);
+}
+
+static void msg_control(uint8_t kind, uint32_t to, uint8_t ref, int64_t delayUs) {
+  msg_queued_t* q = &msgControl[0];
+  for(int i = 0; i < 6; i++) if(!msgControl[i].used) { q = &msgControl[i]; break; }
+  msg_header(&q->pkt, kind, to, ref);
+  q->len = MSG_HEADER_LEN + 1;
+  q->due = now_us() + delayUs;
+  q->used = true;
+}
+
+// Called with the lock held
+static void msg_receive_locked(const uint8_t* data, size_t len) {
+  if(len < MSG_HEADER_LEN + 1 || len > sizeof(msg_packet_t)) return;
+  msg_packet_t p;
+  memset(&p, 0, sizeof(p));
+  memcpy(&p, data, len);
+  p.name[NAV_NAME_LEN - 1] = '\0';
+  p.text[MSG_TEXT_LEN - 1] = '\0';
+  nav_state_t s = nav_snapshot();
+  if(p.version != 1 || p.id == s.modemId) return;
+  bool forMe = p.to == s.modemId && s.modemId != 0, forAll = p.to == 0;
+  bool seen = already_seen(p.id ^ MSG_DEDUP_MARK, p.seq);
+  if(p.kind == MSG_KIND_TEXT && (forMe || forAll)) {
+    chat_msg_t* known = NULL;
+    for(int i = 0; i < nChats; i++) if(!chats[i].mine && chats[i].peer == p.id && chats[i].number == p.ref) known = &chats[i];
+    if(!known) {
+      chat_msg_t* m = chat_add();
+      m->toAll = forAll;
+      m->unread = true;
+      m->peer = p.id;
+      strncpy(m->peerName, p.name, NAV_NAME_LEN - 1);
+      msg_clean(m->peerName);
+      strncpy(m->text, p.text, MSG_TEXT_LEN - 1);
+      msg_clean(m->text);
+      m->number = p.ref;
+      m->status = MSG_INCOMING;
+      m->us = now_us();
+      ESP_LOGI(TAG, "message from %s%s: %s", m->peerName, forAll ? " (to all)" : "", m->text);
+      if(forMe) msg_control(MSG_KIND_RECEIVED, p.id, p.ref, 200000 + esp_random() % 400000);
+    } else if(forMe && !seen) {
+      msg_control(known->unread ? MSG_KIND_RECEIVED : MSG_KIND_READ, p.id, p.ref, 200000 + esp_random() % 400000);
+    }
+  } else if((p.kind == MSG_KIND_RECEIVED || p.kind == MSG_KIND_READ) && forMe) {
+    for(int i = 0; i < nChats; i++) {
+      chat_msg_t* m = &chats[i];
+      if(!m->mine || m->toAll || m->peer != p.id || m->number != p.ref) continue;
+      uint8_t st = p.kind == MSG_KIND_READ ? MSG_READ : MSG_DELIVERED;
+      if(m->status != MSG_READ && m->status != st) { m->status = st; chatChanges++; }
+    }
+  }
+  if(!seen && !forMe && p.ttl > 0) {
+    for(int i = 0; i < 3; i++) {
+      if(msgRelay[i].used) continue;
+      msgRelay[i].pkt = p;
+      msgRelay[i].pkt.ttl--;
+      msgRelay[i].len = len;
+      msgRelay[i].due = now_us() + 300000 + esp_random() % 1200000;
+      msgRelay[i].used = true;
+      break;
+    }
+  }
+}
+
+static void msg_receive(const uint8_t* data, size_t len) {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  msg_receive_locked(data, len);
+  xSemaphoreGive(lock);
+}
+
+// Called with the lock held: the next chat packet to transmit, if any
+static bool msg_next(uint8_t* buf, size_t* len) {
+  int64_t now = now_us();
+  for(int i = 0; i < 6; i++) {
+    if(msgControl[i].used && now >= msgControl[i].due) {
+      memcpy(buf, &msgControl[i].pkt, msgControl[i].len); *len = msgControl[i].len; msgControl[i].used = false;
+      return true;
+    }
+  }
+  for(int i = 0; i < nChats; i++) {
+    chat_msg_t* m = &chats[i];
+    if(!m->mine || m->status != MSG_PENDING || now < m->nextTry) continue;
+    if(m->tries >= (m->toAll ? 2 : MSG_TRIES)) { m->status = m->toAll ? MSG_SENT : MSG_NO_ANSWER; chatChanges++; continue; }
+    msg_packet_t p;
+    msg_header(&p, MSG_KIND_TEXT, m->peer, m->number);
+    strncpy(p.text, m->text, MSG_TEXT_LEN - 1);
+    *len = MSG_HEADER_LEN + strlen(p.text) + 1;
+    memcpy(buf, &p, *len);
+    m->tries++;
+    m->nextTry = now + MSG_RETRY_US + esp_random() % 1500000;
+    return true;
+  }
+  for(int i = 0; i < 3; i++) {
+    if(msgRelay[i].used && now >= msgRelay[i].due) {
+      memcpy(buf, &msgRelay[i].pkt, msgRelay[i].len); *len = msgRelay[i].len; msgRelay[i].used = false;
+      return true;
+    }
+  }
+  return false;
+}
+
+void chat_send(uint32_t to, const char* toName, const char* text) {
+  if(!text || !*text) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  msg_counters();
+  chat_msg_t* m = chat_add();
+  m->mine = true;
+  m->toAll = to == 0;
+  m->peer = to;
+  strncpy(m->peerName, toName ? toName : "", NAV_NAME_LEN - 1);
+  strncpy(m->text, text, MSG_TEXT_LEN - 1);
+  msg_clean(m->text);
+  m->number = msgNumber++;
+  m->status = MSG_PENDING;
+  m->nextTry = now_us();
+  m->us = now_us();
+  xSemaphoreGive(lock);
+}
+
+int chat_copy(chat_msg_t* out, int max) {
+  if(!lock) return 0;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  int n = nChats < max ? nChats : max;
+  memcpy(out, &chats[nChats - n], sizeof(chat_msg_t) * n);
+  xSemaphoreGive(lock);
+  return n;
+}
+
+uint32_t chat_stamp(void) { return chatChanges; }
+
+int chat_unread(void) {
+  int n = 0;
+  for(int i = 0; i < nChats; i++) if(chats[i].unread) n++;
+  return n;
+}
+
+void chat_mark_all_read(void) {
+  if(!lock) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  for(int i = 0; i < nChats; i++) {
+    chat_msg_t* m = &chats[i];
+    if(m->mine || !m->unread) continue;
+    m->unread = false;
+    chatChanges++;
+    if(m->toAll) continue;
+    msg_control(MSG_KIND_READ, m->peer, m->number, 100000);
+    msg_control(MSG_KIND_READ, m->peer, m->number, 4000000);
+  }
+  xSemaphoreGive(lock);
 }
 
 // Distance, bearing, CPA and TCPA, as updateTarget() on the Heltec
@@ -225,15 +446,19 @@ static void traffic_task(void* arg) {
       }
     }
     traffic_packet_t out;
-    bool haveRelay = false;
+    bool haveRelay = false, haveMsg = false;
+    uint8_t mbuf[sizeof(msg_packet_t)];
+    size_t mlen = 0;
     if(s.modemReady && !txBusy) {
       for(int i = 0; i < MESH_RELAY_SIZE; i++) {
         if(relays[i].used && now >= relays[i].due) { out = relays[i].pkt; relays[i].used = false; haveRelay = true; break; }
       }
+      if(!haveRelay) haveMsg = msg_next(mbuf, &mlen);
     }
     xSemaphoreGive(lock);
 
     if(haveRelay) { send_packet(&out); continue; }
+    if(haveMsg) { send_bytes(mbuf, mlen); continue; }
     if(!s.modemReady || txBusy || now < nextOwnTx) continue;
     if(!cfg.share || !s.gpsFix) { nextOwnTx = now + 2000000; continue; }
     bool moving = s.sog >= MOVING_MIN_KN;

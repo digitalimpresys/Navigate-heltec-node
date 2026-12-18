@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.3.2-p4"
+#define NAV_VERSION "0.4.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -96,12 +96,32 @@ uint32_t traffic_tx_count(void);
 float nav_heading(void);                         // compass heading if fresh, else the last GPS course
 
 #include "lvgl.h"
+// Chat over LoRa ('N','M' packets, as nav_messages.h of the Heltec node and the T-Deck), in traffic.c
+#define MSG_TEXT_LEN 64
+enum { MSG_INCOMING, MSG_PENDING, MSG_SENT, MSG_DELIVERED, MSG_READ, MSG_NO_ANSWER };
+typedef struct {
+  bool mine, toAll, unread;
+  uint32_t peer;                      // the other node (ours to everybody: 0)
+  char peerName[NAV_NAME_LEN];
+  char text[MSG_TEXT_LEN];
+  uint8_t number, status, tries;
+  int64_t nextTry, us;
+} chat_msg_t;
+void chat_send(uint32_t to, const char* toName, const char* text);  // to = 0: everybody
+int chat_copy(chat_msg_t* out, int max);                             // oldest first
+uint32_t chat_stamp(void);                                           // changes when the list changes
+int chat_unread(void);
+void chat_mark_all_read(void);                                       // tells the senders "read"
+
 // tiles.c: chart tiles from the microSD, decoded by the hardware JPEG decoder and kept in PSRAM
 void tiles_new_frame(void);
 const lv_image_dsc_t* tiles_get(int z, int x, int y);   // NULL if the card has no such tile
 
 // chart.c
 lv_obj_t* chart_create(lv_obj_t* parent);
+// compass.c
+lv_obj_t* compass_create(lv_obj_t* parent);
+void compass_refresh(void);
 void chart_refresh(void);
 // nmea.c: one sentence ("$GNRMC,..."), checksum checked; updates g_nav (call with the lock NOT held)
 bool nmea_checksum_ok(const char* s);
