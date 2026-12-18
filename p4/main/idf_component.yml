@@ -1,0 +1,10 @@
+dependencies:
+  idf: ">=5.3"
+  # Waveshare ESP32-P4-Module-DEV-KIT board support: MIPI-DSI screen (JD9365 for the 10.1-DSI-TOUCH-A),
+  # GT911-compatible touch (the screen's GT9271), microSD, LVGL port
+  # (local copy in p4/components/esp32_p4_module_dev_kit)
+  lvgl/lvgl: "~9.2.0"
+  # 2.9 uses a DSI callback name (on_frame_buf_complete) that ESP-IDF 5.5 does not have
+  espressif/esp_lvgl_port: "~2.6.0"
+  # The Heltec V4 in the USB-A port: its ESP32-S3 USB port is a CDC-ACM serial port
+  espressif/usb_host_cdc_acm: "^2"
