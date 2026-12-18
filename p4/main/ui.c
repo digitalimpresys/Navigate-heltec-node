@@ -551,6 +551,12 @@ static void build(void) {
   show_page(page);
 }
 
+static void touch_log(lv_event_t* e) {
+  lv_point_t p;
+  lv_indev_get_point(lv_indev_active(), &p);
+  ESP_LOGI(TAG, "touch %d,%d", (int)p.x, (int)p.y);
+}
+
 void ui_start(void) {
   // As bsp_display_start(), with a bigger stack for the LVGL task: decoding the JPEG chart tiles needs it
   bsp_display_cfg_t cfg = {
@@ -567,6 +573,9 @@ void ui_start(void) {
   }
   nav_settings_t s = settings_get();
   bsp_display_brightness_set(s.brightness);
+  lv_indev_t* touch = bsp_display_get_input_dev();
+  if(touch) lv_indev_add_event_cb(touch, touch_log, LV_EVENT_PRESSED, NULL);
+  else ESP_LOGW(TAG, "no touch input");
   bsp_display_lock(0);
   apply_rotation();
   build();

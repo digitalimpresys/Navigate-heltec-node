@@ -849,7 +849,7 @@ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t
         .y_max = BSP_LCD_V_RES,
 #endif
         .rst_gpio_num = BSP_LCD_TOUCH_RST, // Shared with LCD reset
-        .int_gpio_num = BSP_LCD_TOUCH_INT,
+        .int_gpio_num = GPIO_NUM_NC, /* Navigate: polled; with the INT pin the touch was never read */
         .levels = {
             .reset = 0,
             .interrupt = 0,

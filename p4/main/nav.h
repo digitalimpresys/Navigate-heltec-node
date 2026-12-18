@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.3.0-p4"
+#define NAV_VERSION "0.3.1-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -95,8 +95,12 @@ void traffic_mute_alarms(void);                  // silence the alarms of the bo
 uint32_t traffic_tx_count(void);
 float nav_heading(void);                         // compass heading if fresh, else the last GPS course
 
-// chart.c
 #include "lvgl.h"
+// tiles.c: chart tiles from the microSD, decoded by the hardware JPEG decoder and kept in PSRAM
+void tiles_new_frame(void);
+const lv_image_dsc_t* tiles_get(int z, int x, int y);   // NULL if the card has no such tile
+
+// chart.c
 lv_obj_t* chart_create(lv_obj_t* parent);
 void chart_refresh(void);
 // nmea.c: one sentence ("$GNRMC,..."), checksum checked; updates g_nav (call with the lock NOT held)

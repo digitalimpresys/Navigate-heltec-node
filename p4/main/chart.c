@@ -4,7 +4,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "nav.h"
@@ -33,19 +32,14 @@ static void to_world(double lat, double lon, int z, double* x, double* y) {
 }
 
 static void tile_set(tile_slot_t* s, int z, int x, int y) {
-  if(s->shown && s->z == z && s->x == x && s->y == y) return;
-  char path[64];
-  snprintf(path, sizeof(path), "/sdcard/tiles/%d/%d/%d.jpg", z, x, y);
-  struct stat st;
   s->z = z; s->x = x; s->y = y;
-  if(stat(path, &st) != 0) {
+  const lv_image_dsc_t* d = tiles_get(z, x, y);  // from the cache after the first time
+  if(!d) {
     s->shown = false;
     lv_obj_add_flag(s->img, LV_OBJ_FLAG_HIDDEN);
     return;
   }
-  char src[68];
-  snprintf(src, sizeof(src), "S:%s", path);
-  lv_image_set_src(s->img, src);
+  if(lv_image_get_src(s->img) != (const void*)d) lv_image_set_src(s->img, d);
   lv_obj_clear_flag(s->img, LV_OBJ_FLAG_HIDDEN);
   s->shown = true;
 }
@@ -62,10 +56,11 @@ static void layout(void) {
   int tx0 = (int)floor(left / TILE), ty0 = (int)floor(top / TILE);
   int tx1 = (int)floor((left + w - 1) / TILE), ty1 = (int)floor((top + h - 1) / TILE);
   int n = 1 << zoom, used = 0, found = 0;
+  tiles_new_frame();
   for(int ty = ty0; ty <= ty1; ty++) {
     for(int tx = tx0; tx <= tx1 && used < SLOTS; tx++) {
       tile_slot_t* s = &slots[used++];
-      if(ty < 0 || ty >= n) { s->shown = false; lv_obj_add_flag(s->img, LV_OBJ_FLAG_HIDDEN); continue; }
+      if(ty < 0 || ty >= n) { s->shown = false; s->z = -1; lv_obj_add_flag(s->img, LV_OBJ_FLAG_HIDDEN); continue; }
       int wx = ((tx % n) + n) % n;
       tile_set(s, zoom, wx, ty);
       if(s->shown) {
@@ -74,7 +69,7 @@ static void layout(void) {
       }
     }
   }
-  for(int i = used; i < SLOTS; i++) { slots[i].shown = false; lv_obj_add_flag(slots[i].img, LV_OBJ_FLAG_HIDDEN); }
+  for(int i = used; i < SLOTS; i++) { slots[i].shown = false; slots[i].z = -1; lv_obj_add_flag(slots[i].img, LV_OBJ_FLAG_HIDDEN); }
   if(found) lv_obj_add_flag(lblNoChart, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_clear_flag(lblNoChart, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text_fmt(lblZoom, "%d", zoom);
