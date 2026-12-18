@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.4.0-p4"
+#define NAV_VERSION "0.4.1-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -115,7 +115,7 @@ void chat_mark_all_read(void);                                       // tells th
 
 // tiles.c: chart tiles from the microSD, decoded by the hardware JPEG decoder and kept in PSRAM
 void tiles_new_frame(void);
-const lv_image_dsc_t* tiles_get(int z, int x, int y);   // NULL if the card has no such tile
+const void* tiles_get(int z, int x, int y);   // an image source (decoded tile or "S:" file path), NULL if none
 
 // chart.c
 lv_obj_t* chart_create(lv_obj_t* parent);

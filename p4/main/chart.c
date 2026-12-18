@@ -33,13 +33,13 @@ static void to_world(double lat, double lon, int z, double* x, double* y) {
 
 static void tile_set(tile_slot_t* s, int z, int x, int y) {
   s->z = z; s->x = x; s->y = y;
-  const lv_image_dsc_t* d = tiles_get(z, x, y);  // from the cache after the first time
+  const void* d = tiles_get(z, x, y);  // from the cache after the first time
   if(!d) {
     s->shown = false;
     lv_obj_add_flag(s->img, LV_OBJ_FLAG_HIDDEN);
     return;
   }
-  if(lv_image_get_src(s->img) != (const void*)d) lv_image_set_src(s->img, d);
+  if(lv_image_get_src(s->img) != d) lv_image_set_src(s->img, d);
   lv_obj_clear_flag(s->img, LV_OBJ_FLAG_HIDDEN);
   s->shown = true;
 }
