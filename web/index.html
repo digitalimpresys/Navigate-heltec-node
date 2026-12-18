@@ -167,6 +167,22 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
 #statStrip i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
 #statStrip i.w{background:var(--amber);box-shadow:0 0 10px var(--amber)}#statStrip i.b{background:var(--accent);box-shadow:0 0 10px var(--accent)}#statStrip i.r{background:var(--red);box-shadow:0 0 10px var(--red)}
 #statStrip span{font-size:12px;color:var(--dim);display:block}#statStrip b{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Chart: orientation, night chart, full screen */
+#mapBtns button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
+#orient{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0}
+#orient svg{width:18px;height:18px;margin:0;transition:transform .4s}
+#orient svg path{fill:currentColor;stroke:none}
+#orient b{font-size:11px;line-height:1;margin-top:1px}
+body.mapFull #status,body.mapFull nav{display:none}
+/* Alarms page */
+.alRow{display:flex;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid var(--line)}
+.alRow:first-of-type{border-top:0}
+.alRow i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
+.alRow i.w{background:var(--amber);box-shadow:0 0 10px var(--amber)}.alRow i.r{background:var(--red);box-shadow:0 0 10px var(--red)}.alRow i.n{background:var(--faint);box-shadow:none}
+.alRow div{flex:1;min-width:0}.alRow span{display:block;font-size:13px;color:var(--dim)}.alRow b{display:block;font-size:16px;font-weight:600}
+.alRow small{display:block;font-size:13px;color:var(--dim);margin-top:2px}
+.alRow .btn{flex:none;padding:9px 14px}
+#mcAlarm{cursor:pointer}
 </style>
 </head>
 <body class="onPlan">
@@ -209,6 +225,9 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
         <button id="zIn">+</button>
         <button id="zOut">&minus;</button>
         <button id="follow" class="on">&#9678;</button>
+        <button id="orient" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l5 12-5-3-5 3z"/></svg><b>N</b></button>
+        <button id="darkBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+        <button id="fullBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
       <div id="mapInfo"></div>
       <div id="sheet"></div>
@@ -237,6 +256,27 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
         <div class="btns" style="margin:0 0 12px"><button class="btn" id="rtNew" data-i18n="rtNew"></button></div>
         <div id="rtList"></div>
       </div></div></section>
+    <section class="page" id="pAlarms"><div class="wrap"><h2 data-i18n="cAlarms"></h2>
+      <div class="card" id="alList"></div>
+      <div class="card">
+        <div class="title" data-i18n="alCollSet"></div>
+        <label data-i18n="alarmProfile"></label>
+        <select id="fProfile"><option value="0" data-i18n="profHarbour"></option><option value="1" data-i18n="profCoastal"></option><option value="2" data-i18n="profOpen"></option><option value="3" data-i18n="profNight"></option><option value="4" data-i18n="profCustom"></option></select>
+        <div id="customBox" style="display:none">
+          <label data-i18n="customCpa"></label>
+          <input type="text" inputmode="decimal" id="fCpa" maxlength="5">
+          <label data-i18n="customTcpa"></label>
+          <input type="text" inputmode="numeric" id="fTcpa" maxlength="3">
+        </div>
+        <div class="hint" id="profileHint"></div>
+        <label data-i18n="alarmRange"></label>
+        <select id="fRange"><option value="3">3 NM</option><option value="6">6 NM</option><option value="12">12 NM</option><option value="0" data-i18n="noLimit"></option></select>
+        <div class="hint" data-i18n="rangeHint"></div>
+        <div class="check"><input type="checkbox" id="fSound"><span data-i18n="alarmSound"></span></div>
+        <div class="btns"><button class="btn sec" id="testSound" data-i18n="testSound"></button></div>
+        <div class="btns"><button class="btn" id="saveA" data-i18n="save"></button><span id="savedA" class="hint"></span></div>
+      </div>
+    </div></section>
     <section class="page" id="pSetup"><div class="wrap"><h2 data-i18n="setup"></h2>
       <div id="statStrip"></div>
       <div class="card">
@@ -259,20 +299,6 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
             <div class="hint" data-i18n="sleepHint"></div>
           </div>
         </div>
-        <label data-i18n="alarmProfile"></label>
-        <select id="fProfile"><option value="0" data-i18n="profHarbour"></option><option value="1" data-i18n="profCoastal"></option><option value="2" data-i18n="profOpen"></option><option value="3" data-i18n="profNight"></option><option value="4" data-i18n="profCustom"></option></select>
-        <div id="customBox" style="display:none">
-          <label data-i18n="customCpa"></label>
-          <input type="text" inputmode="decimal" id="fCpa" maxlength="5">
-          <label data-i18n="customTcpa"></label>
-          <input type="text" inputmode="numeric" id="fTcpa" maxlength="3">
-        </div>
-        <div class="hint" id="profileHint"></div>
-        <label data-i18n="alarmRange"></label>
-        <select id="fRange"><option value="3">3 NM</option><option value="6">6 NM</option><option value="12">12 NM</option><option value="0" data-i18n="noLimit"></option></select>
-        <div class="hint" data-i18n="rangeHint"></div>
-        <div class="check"><input type="checkbox" id="fSound"><span data-i18n="alarmSound"></span></div>
-        <div class="btns"><button class="btn sec" id="testSound" data-i18n="testSound"></button></div>
         <div id="netBox">
         <label data-i18n="connection"></label>
         <select id="fNet"><option value="0" data-i18n="netOffgrid"></option><option value="1" data-i18n="netDirect"></option><option value="2" data-i18n="netBoat"></option></select>
@@ -304,6 +330,7 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
     <button data-p="pNearby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-8"/><circle cx="12" cy="10" r="2"/><path d="M8 6a6 6 0 0 0 0 8M16 6a6 6 0 0 1 0 8M5 3a10 10 0 0 0 0 14M19 3a10 10 0 0 1 0 14"/></svg><span data-i18n="lora"></span></button>
     <button data-p="pChat" id="navChat" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="chat"></span><b class="badge" id="navBadge" style="display:none"></b></button>
     <button data-p="pWp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg><span data-i18n="dWp"></span></button>
+    <button data-p="pAlarms" id="navAlarms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg><span data-i18n="cAlarms"></span><b class="badge" id="alBadge" style="display:none"></b></button>
     <button data-p="pSetup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span data-i18n="setup"></span></button>
   </nav>
 </div>
@@ -488,7 +515,18 @@ function getTile(z, x, y) {
     e.img.onerror = () => { if(e.bad) return; e.bad = true; k.bad++; if(zoomMissing(z)) drawMap(); };
     e.img.src = url; tiles.set(url, e);
   }
-  return e.ok ? e.img : null;
+  return e.ok ? (map.dark ? darkTile(e) : e.img) : null;
+}
+// Night chart: each tile is darkened once, when first needed, and kept (filtering on every redraw is too slow on tablets)
+function darkTile(e) {
+  if(!e.dk) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    const x = cv.getContext('2d');
+    if('filter' in x) { x.filter = DARK_FILTER; x.drawImage(e.img, 0, 0, 256, 256); }
+    else { x.drawImage(e.img, 0, 0, 256, 256); x.globalCompositeOperation = 'multiply'; x.fillStyle = '#34465a'; x.fillRect(0, 0, 256, 256); }
+    e.dk = cv;
+  }
+  return e.dk;
 }
 // A tile, or a piece of a tile from up to three levels above, enlarged: [image, sx, sy, size]
 function getTileOrParent(z, x, y) {
@@ -499,17 +537,44 @@ function getTileOrParent(z, x, y) {
   }
   return null;
 }
+// Chart orientation: north up, head up (compass, else GPS course) or course up (GPS course over ground).
+// The chart is drawn turned around the screen centre; mapTransform() gives the same turn to the modules
+// that draw over it, mapUnrot() turns a point on the screen back into the north-up chart.
+map.mode = (() => { try { return localStorage.getItem('np-orient') || 'north'; } catch(e) { return 'north'; } })();
+map.dark = (() => { try { const v = localStorage.getItem('np-dark'); return v === null ? true : v === '1'; } catch(e) { return true; } })();
+map.rotDeg = 0;
+const ORIENT = ['north', 'head', 'course'];
+const DARK_FILTER = 'invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.55)';
+let upLast = 0;
+function mapUp() {
+  if(map.mode === 'north' || !st) return 0;
+  if(map.mode === 'head') { const h = navHeading(); if(h) upLast = h.deg; return upLast; }
+  const o = st.own; if(o && o.fix && o.cogValid && o.sog >= 0.5) upLast = o.cog;
+  return upLast;
+}
+function mapTransform(c) {
+  const cv = $('map'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight, a = (map.rotDeg || 0) * D2R;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if(a) { c.translate(w / 2, h / 2); c.rotate(-a); c.translate(-w / 2, -h / 2); }
+}
+function rotVec(dx, dy) { const a = (map.rotDeg || 0) * D2R; return {x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a)}; }
+function mapUnrot(p) { const cv = $('map'), w = cv.clientWidth, h = cv.clientHeight, d = rotVec(p.x - w / 2, p.y - h / 2); return {x: w / 2 + d.x, y: h / 2 + d.y}; }
+window.mapTransform = mapTransform; window.mapUnrot = mapUnrot;
 let hits = [];
 function drawMap() {
   if(!$('pMap').classList.contains('on')) return;
   const {c, w, h} = fit($('map')), z = map.z;
   const cx = lonToX(map.lon, z), cy = latToY(map.lat, z), ox = Math.round(cx - w / 2), oy = Math.round(cy - h / 2);
   const px = (lat, lon) => [lonToX(lon, z) - ox, latToY(lat, z) - oy];
-  c.fillStyle = '#9cdaef'; c.fillRect(0, 0, w, h); // same sea colour as the chart tiles, which leave open sea out
+  map.rotDeg = mapUp();
+  const a = map.rotDeg * D2R, dpr = window.devicePixelRatio || 1, R = Math.ceil(Math.hypot(w, h) / 2), dark = map.dark;
+  // Same sea colour as the chart tiles, which leave open sea out
+  c.fillStyle = dark ? '#0f2a3a' : '#9cdaef'; c.fillRect(0, 0, w, h);
+  mapTransform(c);
   const n = Math.pow(2, z);
-  for(let ty = Math.floor(oy / 256); ty <= Math.floor((oy + h) / 256); ty++) {
+  for(let ty = Math.floor((cy - R) / 256); ty <= Math.floor((cy + R) / 256); ty++) {
     if(ty < 0 || ty >= n) continue;
-    for(let tx = Math.floor(ox / 256); tx <= Math.floor((ox + w) / 256); tx++) {
+    for(let tx = Math.floor((cx - R) / 256); tx <= Math.floor((cx + R) / 256); tx++) {
       const t = getTileOrParent(z, ((tx % n) + n) % n, ty);
       if(t) c.drawImage(t[0], t[1], t[2], t[3], t[3], tx * 256 - ox, ty * 256 - oy, 256, 256);
     }
@@ -530,7 +595,9 @@ function drawMap() {
   }
   hits = [];
   c.font = '600 13px sans-serif'; c.textAlign = 'center';
-  const label = (s, x, y, col) => { c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.9)'; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); };
+  // Names stay upright whichever way the chart is turned
+  const halo = dark ? 'rgba(6,14,22,.9)' : 'rgba(255,255,255,.9)';
+  const label = (s, x, y, col, dy) => { c.save(); c.translate(x, y); c.rotate(a); c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = halo; c.strokeText(s, 0, dy || 0); c.fillStyle = col; c.fillText(s, 0, dy || 0); c.restore(); };
   const own = st && st.own.fix ? st.own : null;
   // Waypoints and the line to the destination
   const dest = ud.wps.find(p => p.id === ud.dest);
@@ -541,7 +608,7 @@ function drawMap() {
   const ar = activeRoute();
   if(ar) {
     const pts = routeWps(ar).map(p => px(p.lat, p.lon));
-    c.strokeStyle = '#c026d3'; c.fillStyle = '#c026d3'; c.lineWidth = 3;
+    c.strokeStyle = dark ? '#e45cf2' : '#c026d3'; c.fillStyle = c.strokeStyle; c.lineWidth = 3;
     for(let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
       c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
@@ -551,22 +618,22 @@ function drawMap() {
     }
   }
   for(const p of ud.wps) {
-    const [x, y] = px(p.lat, p.lon); if(x < -40 || y < -40 || x > w + 40 || y > h + 40) continue;
-    const col = p.id === ud.dest ? '#e5383b' : '#7a2ea0';
+    const [x, y] = px(p.lat, p.lon); if(Math.hypot(x - w / 2, y - h / 2) > R + 40) continue;
+    const col = p.id === ud.dest ? '#ff4d4f' : dark ? '#c99bf2' : '#7a2ea0';
     c.strokeStyle = col; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, 7, 0, 7); c.moveTo(x - 11, y); c.lineTo(x + 11, y); c.moveTo(x, y - 11); c.lineTo(x, y + 11); c.stroke();
-    label(p.name, x, y - 15, col);
+    label(p.name, x, y, col, -15);
     hits.push({x, y, wp: p});
   }
   // Other nodes
   if(st) for(const g of st.targets) {
-    const [x, y] = px(g.lat, g.lon); if(x < -40 || y < -40 || x > w + 40 || y > h + 40) continue;
-    const col = g.alarm ? '#e5383b' : g.stale ? '#777' : '#1456c8';
+    const [x, y] = px(g.lat, g.lon); if(Math.hypot(x - w / 2, y - h / 2) > R + 40) continue;
+    const col = g.alarm ? '#ff4d4f' : g.stale ? (dark ? '#8a97a5' : '#777') : (dark ? '#6fb3ff' : '#1456c8');
     if(!g.stale && g.sog >= 0.3 && g.type === 0) {
       const mpp = 156543.03392 * Math.cos(g.lat * D2R) / Math.pow(2, z), len = Math.min(70, g.sog * 0.514444 * 180 / mpp), r = g.cog * D2R;
       c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + len * Math.sin(r), y - len * Math.cos(r)); c.stroke();
     }
     drawSymbol(c, g.type, x, y, g.cog, col, 11, true);
-    label(g.name, x, y + 27, col);
+    label(g.name, x, y, col, 27);
     hits.push({x, y, tg: g.id});
   }
   // This node
@@ -574,14 +641,18 @@ function drawMap() {
     const [x, y] = px(own.lat, own.lon);
     drawSymbol(c, cfg.type, x, y, own.cog, '#e5383b', 13, false);
   }
-  // Scale bar
+  // Scale bar, on the screen (not turned)
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const ink = dark ? '#d8e6f3' : '#04121f';
+  const plain = (s, x, y) => { c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = halo; c.strokeText(s, x, y); c.fillStyle = ink; c.fillText(s, x, y); };
   const mpp = 156543.03392 * Math.cos(map.lat * D2R) / Math.pow(2, z);
   const steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
   let nm = steps[0]; for(const s of steps) { if(s * 1852 / mpp <= 110) nm = s; }
   const bw = nm * 1852 / mpp, bx = w - 14 - bw, by = h - 16;
-  c.strokeStyle = '#04121f'; c.lineWidth = 2; c.beginPath(); c.moveTo(bx, by - 6); c.lineTo(bx, by); c.lineTo(bx + bw, by); c.lineTo(bx + bw, by - 6); c.stroke();
-  c.textAlign = 'right'; label(nm + ' NM', w - 14, by - 10, '#04121f');
-  $('mapInfo').textContent = !st ? '' : !st.gpsBaud ? t('noGps') : !st.own.fix ? t('noFix') : 'Z' + z;
+  c.strokeStyle = ink; c.lineWidth = 2; c.beginPath(); c.moveTo(bx, by - 6); c.lineTo(bx, by); c.lineTo(bx + bw, by); c.lineTo(bx + bw, by - 6); c.stroke();
+  c.textAlign = 'right'; plain(nm + ' NM', w - 14, by - 10);
+  $('mapInfo').textContent = !st ? '' : !st.gpsBaud ? t('noGps') : !st.own.fix ? t('noFix') : 'Z' + z + (map.mode !== 'north' ? ' · ' + t('orT_' + map.mode) : '');
+  renderMapBtns(); placeMapBtns();
 }
 function setZoom(z) {
   // A new zoom level tries again the levels found missing (tiles that failed are asked for again)
@@ -592,6 +663,32 @@ function setFollow(on) { map.follow = on; $('follow').classList.toggle('on', on)
 $('zIn').onclick = () => setZoom(map.z + 1);
 $('zOut').onclick = () => setZoom(map.z - 1);
 $('follow').onclick = () => setFollow(!map.follow);
+// The chart buttons move down under the alarm banners, so that zoom stays reachable during an alarm
+function placeMapBtns() { const bh = $('banners').offsetHeight; $('mapBtns').style.top = (bh ? bh + 18 : 10) + 'px'; }
+if(window.ResizeObserver) new ResizeObserver(placeMapBtns).observe($('banners'));
+function renderMapBtns() {
+  const o = $('orient');
+  o.querySelector('b').textContent = t('or_' + map.mode);
+  o.querySelector('svg').style.transform = 'rotate(' + (-(map.rotDeg || 0)) + 'deg)';
+  o.classList.toggle('on', map.mode !== 'north'); o.title = t('orT_' + map.mode); o.setAttribute('aria-label', o.title);
+  const d = $('darkBtn'); d.classList.toggle('on', map.dark); d.title = t('darkChart'); d.setAttribute('aria-label', d.title);
+  const f = $('fullBtn'), full = document.body.classList.contains('mapFull'); f.classList.toggle('on', full); f.title = t(full ? 'fullOff' : 'fullOn'); f.setAttribute('aria-label', f.title);
+}
+$('orient').onclick = () => {
+  map.mode = ORIENT[(ORIENT.indexOf(map.mode) + 1) % ORIENT.length];
+  try { localStorage.setItem('np-orient', map.mode); } catch(e) {}
+  drawMap();
+};
+$('darkBtn').onclick = () => { map.dark = !map.dark; try { localStorage.setItem('np-dark', map.dark ? '1' : '0'); } catch(e) {} drawMap(); };
+function setFull(on) {
+  document.body.classList.toggle('mapFull', on);
+  const el = document.documentElement;
+  if(on && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {});
+  if(!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  setTimeout(renderAll, 60);
+}
+$('fullBtn').onclick = () => setFull(!document.body.classList.contains('mapFull'));
+document.addEventListener('fullscreenchange', () => { if(!document.fullscreenElement && document.body.classList.contains('mapFull')) setFull(false); });
 
 // Drag to pan, pinch to zoom, tap for details, long press to add a waypoint
 (function() {
@@ -601,7 +698,7 @@ $('follow').onclick = () => setFollow(!map.follow);
   cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = false; down = pos(e);
     clearTimeout(timer);
-    if(pts.size === 1) timer = setTimeout(() => { if(!moved && pts.size === 1) { moved = true; addWaypoint(toLL(down)); } }, 650);
+    if(pts.size === 1) timer = setTimeout(() => { if(!moved && pts.size === 1) { moved = true; addWaypoint(toLL(mapUnrot(down))); } }, 650);
     if(pts.size === 2) { const a = [...pts.values()]; pinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
   });
   cv.addEventListener('pointermove', e => {
@@ -610,7 +707,7 @@ $('follow').onclick = () => setFollow(!map.follow);
     if(pts.size === 1) {
       if(Math.hypot(p.x - down.x, p.y - down.y) > 8) moved = true;
       if(moved) {
-        const z = map.z; map.lon = xToLon(lonToX(map.lon, z) - (p.x - o.x), z); map.lat = yToLat(latToY(map.lat, z) - (p.y - o.y), z);
+        const z = map.z, d = rotVec(p.x - o.x, p.y - o.y); map.lon = xToLon(lonToX(map.lon, z) - d.x, z); map.lat = yToLat(latToY(map.lat, z) - d.y, z);
         if(map.follow) setFollow(false); else drawMap();
       }
     } else if(pts.size === 2) {
@@ -620,7 +717,7 @@ $('follow').onclick = () => setFollow(!map.follow);
   });
   const up = e => {
     clearTimeout(timer);
-    if(pts.has(e.pointerId) && pts.size === 1 && !moved) tapAt(pos(e));
+    if(pts.has(e.pointerId) && pts.size === 1 && !moved) tapAt(mapUnrot(pos(e)));
     pts.delete(e.pointerId); pinch = 0;
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { clearTimeout(timer); pts.delete(e.pointerId); });
@@ -962,7 +1059,7 @@ function renderInfo() {
   $('info').innerHTML = rows.map(r => '<span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span>').join('');
 }
 function renderAll(fromPoll) {
-  renderStatus(); drawMap(); drawCompass(); renderPlancia(); drawDial(); renderStrip();
+  renderStatus(); drawMap(); drawCompass(); renderPlancia(); drawDial(); renderStrip(); renderAlarms();
   if(fromPoll === true && fingerDown) return;
   if($('pNearby').classList.contains('on')) renderNearby();
   if($('pWp').classList.contains('on')) { renderWp(); renderRoutes(); renderTrack(); }
@@ -1032,9 +1129,11 @@ $('save').onclick = () => {
   if($('fPass').value) b.set('wifiPass', $('fPass').value);
   fetch('/api/config', {method: 'POST', body: b}).then(r => r.json()).then(j => {
     cfg = j; lang = j.lang; tiles.clear(); if(j.trackShow !== undefined) trkShow = j.trackShow; applyLang(); fillForm();
-    $('saved').textContent = j.restart ? t('restarting') : t('saved'); setTimeout(() => { $('saved').textContent = ''; }, j.restart ? 30000 : 2500);
-  }).catch(() => { $('saved').textContent = t('saveFail'); });
+    setSaved(j.restart ? t('restarting') : t('saved')); setTimeout(() => setSaved(''), j.restart ? 30000 : 2500);
+  }).catch(() => setSaved(t('saveFail')));
 };
+function setSaved(x) { $('saved').textContent = x; $('savedA').textContent = x; }
+$('saveA').onclick = () => $('save').onclick();
 
 // ---------- Quiet nodes: collision alarm switched off for one boat (friends sailing together) ----------
 // The list is kept on the node, which is where the alarm is worked out.
@@ -1132,7 +1231,7 @@ function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === id));
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.p === id));
   document.body.classList.toggle('onPlan', id === 'pPlancia');
-  if(id !== 'pMap') closeSheet();
+  if(id !== 'pMap') { closeSheet(); if(document.body.classList.contains('mapFull')) setFull(false); }
   renderAll();
   if(id === 'pChat') { renderChat(); const log = $('chatLog'); log.scrollTop = log.scrollHeight; }
 }
@@ -1252,6 +1351,35 @@ function renderStrip() {
     (cfg.msg ? it(un ? 'b' : '', t('chat'), un ? un + '' : '0') : '') +
     it(al ? 'r' : '', t('cAlarms'), al ? al + '' : t('sNone')));
 }
+$('mcAlarm').onclick = () => showPage('pAlarms');
+// ---------- Alarms page: what is on now, and the collision alarm settings ----------
+function renderAlarms() {
+  const tg = st ? st.targets : [], al = tg.filter(g => g.alarm).sort((a, b) => a.tcpa - b.tcpa);
+  const anc = window.npAnchor ? window.npAnchor.state() : null;
+  const n = al.length + (anc && anc.on && anc.alarm ? 1 : 0);
+  const bd = $('alBadge'); bd.style.display = n ? '' : 'none'; bd.textContent = n;
+  if(!$('pAlarms').classList.contains('on')) return;
+  const bh = $('banners').offsetHeight; $('pAlarms').querySelector('.wrap').style.marginTop = (bh ? bh + 8 : 0) + 'px';
+  const row = (cls, name, val, sub, btn) => '<div class="alRow"><i class="' + cls + '"></i><div><span>' + esc(name) + '</span><b>' + esc(val) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>' + (btn || '') + '</div>';
+  let h = '';
+  h += row(online ? '' : 'r', t('alLink'), online ? t('alOk') : t('offline'));
+  h += !st ? '' : row(!st.gpsBaud ? 'r' : st.own.fix ? '' : 'w', t('sGps'), !st.gpsBaud ? t('noGps') : st.own.fix ? t('sFix') + ' · ' + st.own.sats + ' sat' : t('noFix'));
+  h += row(al.length ? 'r' : '', t('alColl'), al.length ? al.map(g => g.name).join(', ') : t('alOk'),
+    al.length ? fmtNm(al[0].cpa) + ' NM ' + t('in') + ' ' + fmtT(al[0].tcpa) : '');
+  if(window.npAnchor) {
+    const btn = '<button class="btn sec" onclick="npAnchor.open()">' + esc(t('alOpen')) + '</button>';
+    const val = !anc || !anc.on ? t('alOff') : anc.alarm ? t('alDrag') : t('alOn');
+    const sub = anc && anc.on && anc.dist >= 0 ? Math.round(anc.dist) + ' m / ' + Math.round(anc.r) + ' m' : '';
+    h += row(!anc || !anc.on ? 'n' : anc.alarm ? 'r' : '', t('alAnchor'), val, sub, btn);
+  }
+  setHtml($('alList'), h);
+}
+Object.assign(I18N.en, {alLink:'Connection to the node', alOk:'All clear', alColl:'Collision', alAnchor:'Anchor watch', alOff:'Off', alOn:'Watching',
+  alDrag:'DRAGGING', alOpen:'Open', alCollSet:'Collision alarm', or_north:'N', or_head:'H', or_course:'C', orT_north:'North up', orT_head:'Head up',
+  orT_course:'Course up', darkChart:'Night chart', fullOn:'Full screen', fullOff:'Leave full screen'});
+Object.assign(I18N.it, {alLink:'Collegamento al nodo', alOk:'Tutto a posto', alColl:'Collisione', alAnchor:'Guardia all\'ancora', alOff:'Spenta', alOn:'Attiva',
+  alDrag:'L\'ANCORA ARA', alOpen:'Apri', alCollSet:'Allarme collisione', or_north:'N', or_head:'P', or_course:'R', orT_north:'Nord in alto', orT_head:'Prua in alto',
+  orT_course:'Rotta in alto', darkChart:'Carta notturna', fullOn:'Schermo intero', fullOff:'Esci dallo schermo intero'});
 $('dRose').onclick = () => { dialMode = 'rose'; $('dRose').classList.add('on'); $('dRadar').classList.remove('on'); drawDial(); };
 $('dRadar').onclick = () => { dialMode = 'radar'; $('dRadar').classList.add('on'); $('dRose').classList.remove('on'); drawDial(); };
 $('dial').onclick = () => { if(dialMode === 'radar') { radarIdx = (radarIdx + 1) % RADAR_NM.length; drawDial(); } };

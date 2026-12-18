@@ -1,6 +1,6 @@
 // Navigate: anchor watch.
-// Loaded after the page script and after navplotter-meteo.js and navplotter-mob.js. It adds an anchor button that
-// floats over every page, like the MOB one. A tap opens the anchor card: "Drop anchor here" sets the anchor at the
+// Loaded after the page script and after navplotter-meteo.js and navplotter-mob.js. It adds an anchor button at the
+// bottom of the chart's button column (top right); without that column it floats over every page, like the MOB one. A tap opens the anchor card: "Drop anchor here" sets the anchor at the
 // boat's position with the chosen swinging radius; from then on, if the boat stays outside the circle (it drags,
 // or the rode parts) an alarm goes off, on the chart, in a banner over every page and with sound.
 // When the node watches the anchor itself (the T-Deck: "anchor" in /api/state) the node is the one that decides
@@ -128,6 +128,9 @@
     '#ancBtn small{font:700 10px/1 sans-serif;display:none}#ancBtn.on small{display:block}' +
     '#ancBtn.on{background:#1f8a4c}#ancBtn.alarm{background:#e5383b;animation:ancPulse 1s ease-in-out infinite}' +
     '#ancBtn.moving{outline:3px dashed #ffd400;outline-offset:3px;transform:scale(1.12);animation:none}' +
+    // In the chart's button column (top right), like the other chart buttons: no floating, no moving
+    '#ancBtn.docked{position:static;width:48px;height:48px;border:1px solid var(--line,#27456f);font-size:22px;box-shadow:none;background:rgba(18,28,39,.78);touch-action:manipulation}' +
+    '#ancBtn.docked.on{background:#1f8a4c}#ancBtn.docked.alarm{background:#e5383b}#ancBtn.docked small{font-size:9px}' +
     '@keyframes ancPulse{0%,100%{box-shadow:0 0 0 0 rgba(229,56,59,.8)}50%{box-shadow:0 0 0 12px rgba(229,56,59,0)}}' +
     '#ancAlarm{display:none;background:#e5383b;color:#fff;font-weight:700;padding:6px 6px 6px 12px;font-size:15px;align-items:center;gap:8px;' +
     'border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.35)}#ancAlarm.on{display:flex}' +
@@ -177,8 +180,9 @@
   btn.id = 'ancBtn'; btn.type = 'button';
   btn.innerHTML = '<span>⚓</span><small></small>';
   const sub = btn.querySelector('small');
-  document.body.appendChild(btn);
-  const label = () => { btn.title = L('Guardia all\'ancora: tocca per aprirla. Tocco lungo per spostare il pulsante.', 'Anchor watch: tap to open it. Long press to move the button.'); btn.setAttribute('aria-label', btn.title); };
+  const dock = document.getElementById('mapBtns'), docked = !!dock;
+  if (docked) { btn.classList.add('docked'); dock.appendChild(btn); } else document.body.appendChild(btn);
+  const label = () => { btn.title = docked ? L('Guardia all\'ancora', 'Anchor watch') : L('Guardia all\'ancora: tocca per aprirla. Tocco lungo per spostare il pulsante.', 'Anchor watch: tap to open it. Long press to move the button.'); btn.setAttribute('aria-label', btn.title); };
   label();
 
   const SIZE = 58, EDGE = 6;
@@ -193,8 +197,7 @@
     if (pos && typeof pos.fx === 'number') place(pos.fx * (W - SIZE), pos.fy * (H - SIZE));
     else place(16, Math.round(H * 0.45) + 82); // first time: under the MOB button
   }
-  placeSaved();
-  window.addEventListener('resize', placeSaved);
+  if (!docked) { placeSaved(); window.addEventListener('resize', placeSaved); }
 
   let pd = null;
   btn.addEventListener('pointerdown', (e) => {
@@ -202,7 +205,7 @@
     try { btn.setPointerCapture(e.pointerId); } catch (err) {}
     const r = btn.getBoundingClientRect();
     pd = { id: e.pointerId, x0: e.clientX, y0: e.clientY, bx: r.left, by: r.top, moving: false, dragged: false, slid: false, timer: 0 };
-    pd.timer = setTimeout(() => { if (!pd || pd.slid) return; pd.moving = true; btn.classList.add('moving'); if (navigator.vibrate) navigator.vibrate(30); }, 600);
+    if (!docked) pd.timer = setTimeout(() => { if (!pd || pd.slid) return; pd.moving = true; btn.classList.add('moving'); if (navigator.vibrate) navigator.vibrate(30); }, 600);
   });
   btn.addEventListener('pointermove', (e) => {
     if (!pd || e.pointerId !== pd.id) return;
@@ -238,6 +241,7 @@
   function openCard() { pickR = null; card.classList.add('on'); renderCard(true); }
   function closeCard() { card.classList.remove('on'); }
   function toggleCard() { if (card.classList.contains('on')) closeCard(); else openCard(); }
+  window.npAnchor = { open: openCard, state: () => A() };
 
   function chips(cur) {
     const list = RADII.includes(cur) ? RADII : [...RADII, cur].sort((a, b) => a - b);
@@ -328,7 +332,7 @@
     const x = lonToX(a.lon, z) - ox, y = latToY(a.lat, z) - oy;
     const mpp = 40075016.686 * Math.cos(a.lat * Math.PI / 180) / worldSize(z);
     const rp = a.r / mpp, col = a.alarm ? '#e5383b' : '#1f8a4c';
-    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.save(); if (window.mapTransform) window.mapTransform(c); else c.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (rp < 20000 && x > -rp - 40 && y > -rp - 40 && x < w + rp + 40 && y < h + rp + 40) {
       c.beginPath(); c.arc(x, y, Math.max(rp, 3), 0, 2 * Math.PI);
       c.fillStyle = a.alarm ? 'rgba(229,56,59,.12)' : 'rgba(31,138,76,.12)'; c.fill();

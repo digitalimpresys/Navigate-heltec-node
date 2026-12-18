@@ -65,7 +65,7 @@
     const ox = Math.round(lonToX(map.lon, z) - w / 2), oy = Math.round(latToY(map.lat, z) - h / 2);
     const x = lonToX(d.lon, z) - ox, y = latToY(d.lat, z) - oy;
     const mpp = 156543.03392 * Math.cos(d.lat * D2R) / Math.pow(2, z);
-    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.save(); if (window.mapTransform) window.mapTransform(c); else c.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The ellipse: the long half axis lies on the bearing th, so on the canvas it is turned th - 90 degrees
     const a = Math.max(6, d.a / mpp), b = Math.max(6, d.b / mpp);
     c.beginPath(); c.ellipse(x, y, a, b, (d.th - 90) * D2R, 0, 2 * Math.PI);

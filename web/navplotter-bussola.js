@@ -82,7 +82,7 @@
   function placeSaved() {
     const W = window.innerWidth, H = window.innerHeight;
     if (pos && typeof pos.fx === 'number') place(pos.fx * (W - SIZE), pos.fy * (H - SIZE));
-    else place(W - SIZE - 12, Math.min(H - SIZE - 90, 290));   // first time: on the right, under the chart buttons
+    else place(12, Math.min(H - SIZE - 90, Math.round(H * 0.45) + 82));   // first time: on the left under the MOB button, clear of banners and chart buttons
   }
   placeSaved();
   window.addEventListener('resize', () => { placeSaved(); draw(); });

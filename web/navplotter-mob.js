@@ -168,7 +168,7 @@
     const list = mobs(); if (!list.length) return;
     const cv = $('map'), c = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight, z = map.z;
     const ox = Math.round(lonToX(map.lon, z) - w / 2), oy = Math.round(latToY(map.lat, z) - h / 2);
-    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.save(); if (window.mapTransform) window.mapTransform(c); else c.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const p of list) {
       const x = lonToX(p.lon, z) - ox, y = latToY(p.lat, z) - oy;
       if (x < -40 || y < -40 || x > w + 40 || y > h + 40) continue;
