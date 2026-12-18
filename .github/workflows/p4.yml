@@ -33,6 +33,6 @@ jobs:
           ls -l p4/navigate-p4.bin
           TAG="p4-${GITHUB_REF_NAME//\//-}"
           gh release delete "$TAG" -y --cleanup-tag || true
-          gh release create "$TAG" p4/navigate-p4.bin --prerelease --target "$GITHUB_SHA" \
+          cp p4/build/navigate_p4.elf p4/navigate-p4.elf; gh release create "$TAG" p4/navigate-p4.bin p4/navigate-p4.elf --prerelease --target "$GITHUB_SHA" \
             --title "Navigate P4 ($GITHUB_REF_NAME ${GITHUB_SHA::7})" \
             --notes "Immagine unica per ESP32-P4-Module-DEV-KIT + 10.1-DSI-TOUCH-A: caricare a 0x0."
