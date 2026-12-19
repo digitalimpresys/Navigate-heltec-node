@@ -59,8 +59,6 @@ static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   } else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
     wifi_event_sta_disconnected_t* d = data;
     portENTER_CRITICAL(&mux);
-    st.connected = false;
-    st.ip[0] = '\0';
     st.lastReason = d ? d->reason : 0;
     st.tries++;
     portEXIT_CRITICAL(&mux);
@@ -69,12 +67,7 @@ static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
     esp_wifi_connect();
   } else if(base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     ip_event_got_ip_t* e = data;
-    portENTER_CRITICAL(&mux);
-    st.connected = true;
-    snprintf(st.ip, sizeof(st.ip), IPSTR, IP2STR(&e->ip_info.ip));
-    portEXIT_CRITICAL(&mux);
-    ESP_LOGI(TAG, "connected, address %s", st.ip);
-    generation++;
+    ESP_LOGI(TAG, "address event " IPSTR, IP2STR(&e->ip_info.ip));
   } else if(base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
     ESP_LOGW(TAG, "address lost");
   }
@@ -92,15 +85,42 @@ static void wifi_apply(void) {
   ESP_LOGI(TAG, "network \"%s\"", cfg.wifiSsid);
 }
 
-// Every 15 s while not connected: where it stands, in the log
+// Once a second: the address straight from the network interface, not only from the events (with the WiFi
+// on the C6 some events may not arrive). Every 15 s while not connected: a line in the log, and a new attempt.
+static esp_netif_t* staNetif = NULL;
 static void watch_task(void* arg) {
-  int64_t since = 0;
+  int sec = 0, down = 0;
   for(;;) {
-    vTaskDelay(pdMS_TO_TICKS(15000));
-    net_state_t s = net_state();
-    since += 15;
-    if(s.connected) { since = 0; continue; }
-    ESP_LOGW(TAG, "still not connected after %lld s: %lu attempts, last reason %d", (long long)since, (unsigned long)s.tries, s.lastReason);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    sec++;
+    esp_netif_ip_info_t ip = {0};
+    bool have = staNetif && esp_netif_get_ip_info(staNetif, &ip) == ESP_OK && ip.ip.addr != 0;
+    portENTER_CRITICAL(&mux);
+    bool was = st.connected;
+    st.connected = have;
+    if(have) snprintf(st.ip, sizeof(st.ip), IPSTR, IP2STR(&ip.ip));
+    else st.ip[0] = '\0';
+    portEXIT_CRITICAL(&mux);
+    if(have && !was) {
+      ESP_LOGI(TAG, "connected, address " IPSTR, IP2STR(&ip.ip));
+      generation++;
+    }
+    if(have) { down = 0; continue; }
+    down++;
+    if(down % 15 == 0) {
+      wifi_ap_record_t ap;
+      bool assoc = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+      net_state_t s = net_state();
+      ESP_LOGW(TAG, "still not connected after %d s: %s, %lu attempts, last reason %d", down,
+               assoc ? "joined the network but no address (DHCP)" : "not joined", (unsigned long)s.tries, s.lastReason);
+      if(!assoc) {
+        portENTER_CRITICAL(&mux);
+        st.tries++;
+        portEXIT_CRITICAL(&mux);
+        esp_wifi_disconnect();
+        esp_wifi_connect();
+      }
+    }
   }
 }
 
@@ -108,7 +128,7 @@ static bool wifi_begin(void) {
   if(wifiInit) return true;
   esp_netif_init();
   esp_event_loop_create_default();
-  esp_netif_create_default_wifi_sta();
+  staNetif = esp_netif_create_default_wifi_sta();
   wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
   esp_err_t err = esp_wifi_init(&ic);
   if(err != ESP_OK) {
