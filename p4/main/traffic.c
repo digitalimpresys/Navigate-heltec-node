@@ -129,7 +129,7 @@ void traffic_rx(const char* hex, int rssi) {
     }
   }
   slot_t* sl = NULL;
-  for(int i = 0; i < MAX_TARGETS; i++) if(slots[i].used && slots[i].t.id == p.id) sl = &slots[i];
+  for(int i = 0; i < MAX_TARGETS; i++) if(slots[i].used && !slots[i].t.ais && slots[i].t.id == p.id) sl = &slots[i];
   if(!sl) for(int i = 0; i < MAX_TARGETS; i++) if(!slots[i].used) { sl = &slots[i]; memset(sl, 0, sizeof(*sl)); break; }
   if(sl) {
     target_t* t = &sl->t;
@@ -177,6 +177,61 @@ static void send_bytes(const uint8_t* b, size_t len) {
 
 static void send_packet(const traffic_packet_t* p) { send_bytes((const uint8_t*)p, sizeof(*p)); }
 
+
+
+// ---------- AIS ----------
+// Ships from the AIS receiver share the table with the LoRa boats (id = MMSI, ais = true): the chart, the
+// radar, the list and the collision alarm see them the same way.
+
+#define AIS_STALE_US (6 * 60000000LL)
+#define AIS_EXPIRE_US (12 * 60000000LL)
+
+static slot_t* ais_slot(uint32_t mmsi) {
+  for(int i = 0; i < MAX_TARGETS; i++) if(slots[i].used && slots[i].t.ais && slots[i].t.id == mmsi) return &slots[i];
+  for(int i = 0; i < MAX_TARGETS; i++) {
+    if(slots[i].used) continue;
+    memset(&slots[i], 0, sizeof(slots[i]));
+    slots[i].used = true;
+    slots[i].t.ais = true;
+    slots[i].t.id = mmsi;
+    snprintf(slots[i].t.name, NAV_NAME_LEN, "%lu", (unsigned long)mmsi);
+    slots[i].staleUs = AIS_STALE_US;
+    slots[i].expireUs = AIS_EXPIRE_US;
+    return &slots[i];
+  }
+  return NULL;  // full: LoRa boats keep their places
+}
+
+void traffic_ais_position(uint32_t mmsi, double lat, double lon, float cog, float sog) {
+  if(!lock) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  slot_t* sl = ais_slot(mmsi);
+  if(sl) {
+    sl->t.lat = lat;
+    sl->t.lon = lon;
+    sl->t.cog = cog;
+    sl->t.sog = sog;
+    sl->t.lastUs = now_us();
+    sl->t.rssi = 0;
+  }
+  xSemaphoreGive(lock);
+}
+
+void traffic_ais_static(uint32_t mmsi, const char* name, uint8_t shipType) {
+  if(!lock) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  slot_t* sl = NULL;
+  for(int i = 0; i < MAX_TARGETS; i++) if(slots[i].used && slots[i].t.ais && slots[i].t.id == mmsi) sl = &slots[i];
+  if(sl) {  // only for ships already placed by a position report
+    if(name && *name) {
+      strncpy(sl->t.name, name, NAV_NAME_LEN - 1);
+      sl->t.name[NAV_NAME_LEN - 1] = '\0';
+      sanitize(sl->t.name);
+    }
+    if(shipType) sl->t.shipType = shipType;
+  }
+  xSemaphoreGive(lock);
+}
 
 // ---------- chat ----------
 

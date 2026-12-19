@@ -29,4 +29,5 @@ void app_main(void) {
   route_init();     // after the microSD: route and track from the card
   ui_start();
   modem_start();
+  net_start();      // the boat's WiFi, if a network is set in Options
 }

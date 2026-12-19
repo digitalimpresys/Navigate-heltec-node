@@ -1,0 +1,220 @@
+// The boat's WiFi, through the ESP32-C6 on the board (ESP-Hosted over SDIO: the usual esp_wifi calls run on
+// the C6). In the boat's network:
+//   - TCP client to an NMEA server, the AIS receiver (QK-A026+: port 2000): AIS ships and GPS;
+//   - UDP listener (port 10110 by default) for NMEA sent to us, as the Teltonika router's NMEA forwarding does.
+// Nothing starts until a network name is set in Options.
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lwip/netdb.h"
+#include "lwip/sockets.h"
+#include "nav.h"
+
+static const char* TAG = "wifi";
+static net_state_t st;
+static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint32_t generation = 1;   // goes up when the settings change: sockets reopen
+static bool wifiInit = false;
+
+net_state_t net_state(void) {
+  portENTER_CRITICAL(&mux);
+  net_state_t s = st;
+  portEXIT_CRITICAL(&mux);
+  return s;
+}
+
+static void dispatch(char* line, bool tcp) {
+  size_t n = strlen(line);
+  while(n && (line[n - 1] == '\r' || line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = '\0';
+  if(n < 6) return;
+  portENTER_CRITICAL(&mux);
+  if(tcp) st.tcpLines++; else st.udpLines++;
+  portEXIT_CRITICAL(&mux);
+  if(line[0] == '!') {
+    ais_feed(line);
+    portENTER_CRITICAL(&mux);
+    st.aisMsgs++;
+    portEXIT_CRITICAL(&mux);
+  } else if(line[0] == '$' && (!strncmp(line + 3, "RMC", 3) || !strncmp(line + 3, "GGA", 3))) {
+    nmea_gps_net(line);
+  }
+}
+
+// ---------- WiFi ----------
+
+static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
+  if(base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+    esp_wifi_connect();
+  } else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    portENTER_CRITICAL(&mux);
+    st.connected = false;
+    st.ip[0] = '\0';
+    portEXIT_CRITICAL(&mux);
+    ESP_LOGW(TAG, "not connected, trying again");
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    esp_wifi_connect();
+  } else if(base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    ip_event_got_ip_t* e = data;
+    portENTER_CRITICAL(&mux);
+    st.connected = true;
+    snprintf(st.ip, sizeof(st.ip), IPSTR, IP2STR(&e->ip_info.ip));
+    portEXIT_CRITICAL(&mux);
+    ESP_LOGI(TAG, "connected, address %s", st.ip);
+    generation++;
+  }
+}
+
+static void wifi_apply(void) {
+  nav_settings_t cfg = settings_get();
+  wifi_config_t w = {0};
+  strncpy((char*)w.sta.ssid, cfg.wifiSsid, sizeof(w.sta.ssid));
+  strncpy((char*)w.sta.password, cfg.wifiPass, sizeof(w.sta.password));
+  w.sta.threshold.authmode = cfg.wifiPass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
+  esp_wifi_disconnect();
+  esp_wifi_set_config(WIFI_IF_STA, &w);
+  esp_wifi_connect();
+  ESP_LOGI(TAG, "network \"%s\"", cfg.wifiSsid);
+}
+
+static bool wifi_begin(void) {
+  if(wifiInit) return true;
+  esp_netif_init();
+  esp_event_loop_create_default();
+  esp_netif_create_default_wifi_sta();
+  wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
+  esp_err_t err = esp_wifi_init(&ic);
+  if(err != ESP_OK) {
+    ESP_LOGE(TAG, "WiFi (ESP32-C6) did not start: %s", esp_err_to_name(err));
+    return false;
+  }
+  esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
+  esp_wifi_set_mode(WIFI_MODE_STA);
+  nav_settings_t cfg = settings_get();
+  wifi_config_t w = {0};
+  strncpy((char*)w.sta.ssid, cfg.wifiSsid, sizeof(w.sta.ssid));
+  strncpy((char*)w.sta.password, cfg.wifiPass, sizeof(w.sta.password));
+  w.sta.threshold.authmode = cfg.wifiPass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
+  esp_wifi_set_config(WIFI_IF_STA, &w);
+  err = esp_wifi_start();
+  if(err != ESP_OK) {
+    ESP_LOGE(TAG, "WiFi start: %s", esp_err_to_name(err));
+    return false;
+  }
+  wifiInit = true;
+  portENTER_CRITICAL(&mux);
+  st.started = true;
+  portEXIT_CRITICAL(&mux);
+  ESP_LOGI(TAG, "WiFi on, network \"%s\"", cfg.wifiSsid);
+  return true;
+}
+
+// ---------- TCP client (AIS receiver) ----------
+
+static void tcp_task(void* arg) {
+  static char buf[1024], line[200];
+  size_t len = 0;
+  for(;;) {
+    nav_settings_t cfg = settings_get();
+    net_state_t s = net_state();
+    if(!s.connected || !cfg.aisHost[0] || !cfg.aisPort) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+    uint32_t gen = generation;
+    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *res = NULL;
+    char port[8];
+    snprintf(port, sizeof(port), "%u", cfg.aisPort);
+    if(getaddrinfo(cfg.aisHost, port, &hints, &res) != 0 || !res) { vTaskDelay(pdMS_TO_TICKS(5000)); continue; }
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    struct timeval tv = {.tv_sec = 5};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    if(connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
+      ESP_LOGW(TAG, "no NMEA server at %s:%u", cfg.aisHost, cfg.aisPort);
+      close(sock);
+      freeaddrinfo(res);
+      vTaskDelay(pdMS_TO_TICKS(5000));
+      continue;
+    }
+    freeaddrinfo(res);
+    ESP_LOGI(TAG, "NMEA server %s:%u connected", cfg.aisHost, cfg.aisPort);
+    portENTER_CRITICAL(&mux); st.tcpUp = true; portEXIT_CRITICAL(&mux);
+    len = 0;
+    int quiet = 0;
+    while(gen == generation) {
+      int n = recv(sock, buf, sizeof(buf), 0);
+      if(n == 0) break;
+      if(n < 0) {
+        if(errno == EAGAIN || errno == EWOULDBLOCK) { if(++quiet >= 6) break; continue; }  // 30 s silent: reconnect
+        break;
+      }
+      quiet = 0;
+      for(int i = 0; i < n; i++) {
+        if(buf[i] == '\n') { line[len] = '\0'; dispatch(line, true); len = 0; }
+        else if(len < sizeof(line) - 1) line[len++] = buf[i];
+      }
+    }
+    close(sock);
+    portENTER_CRITICAL(&mux); st.tcpUp = false; portEXIT_CRITICAL(&mux);
+    ESP_LOGW(TAG, "NMEA server closed");
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
+}
+
+// ---------- UDP listener (router's NMEA forwarding) ----------
+
+static void udp_task(void* arg) {
+  static char buf[1500];
+  for(;;) {
+    nav_settings_t cfg = settings_get();
+    net_state_t s = net_state();
+    if(!s.connected || !cfg.udpPort) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+    uint32_t gen = generation;
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(cfg.udpPort), .sin_addr.s_addr = htonl(INADDR_ANY)};
+    struct timeval tv = {.tv_sec = 2};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if(bind(sock, (struct sockaddr*)&a, sizeof(a)) != 0) {
+      ESP_LOGW(TAG, "UDP port %u busy", cfg.udpPort);
+      close(sock);
+      vTaskDelay(pdMS_TO_TICKS(5000));
+      continue;
+    }
+    ESP_LOGI(TAG, "listening for NMEA on UDP %u", cfg.udpPort);
+    while(gen == generation) {
+      int n = recv(sock, buf, sizeof(buf) - 1, 0);
+      if(n <= 0) continue;
+      buf[n] = '\0';
+      char* save = NULL;
+      for(char* l = strtok_r(buf, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) dispatch(l, false);
+    }
+    close(sock);
+  }
+}
+
+void net_start(void) {
+  nav_settings_t cfg = settings_get();
+  if(!cfg.wifiSsid[0]) {
+    ESP_LOGI(TAG, "no boat network set: WiFi off");
+    return;
+  }
+  if(!wifi_begin()) return;
+  static bool tasks = false;
+  if(!tasks) {
+    xTaskCreate(tcp_task, "nmea_tcp", 6144, NULL, 4, NULL);
+    xTaskCreate(udp_task, "nmea_udp", 6144, NULL, 4, NULL);
+    tasks = true;
+  }
+}
+
+void net_restart(void) {
+  nav_settings_t cfg = settings_get();
+  if(!wifiInit) { net_start(); return; }
+  if(cfg.wifiSsid[0]) wifi_apply();
+  else esp_wifi_disconnect();
+  generation++;
+}

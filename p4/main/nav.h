@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.6.1-p4"
+#define NAV_VERSION "0.7.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -66,6 +66,13 @@ typedef struct {
   uint8_t zoom;                       // chart zoom level
   uint8_t brightness;                 // screen, percent
   uint8_t chartUp;                    // 0 north up, 1 course up, 2 heading up
+  bool showLora, showAis;             // which boats the chart, the radar and the list show (the alarm sees all)
+  uint8_t radarRange;                 // index in RADAR_RANGES
+  char wifiSsid[33], wifiPass[65];    // the boat's WiFi (station); empty = off
+  char aisHost[40];                   // NMEA over TCP (AIS + GPS), e.g. the QK-A026+: "192.168.1.100"
+  uint16_t aisPort;                   // 2000
+  uint16_t udpPort;                   // NMEA received over UDP (the router's NMEA forwarding), 0 = off
+  uint8_t gpsSource;                  // 0 auto (Heltec, else network), 1 Heltec only, 2 network only
 } nav_settings_t;
 void settings_load(void);
 nav_settings_t settings_get(void);
@@ -75,12 +82,14 @@ extern const float ALARM_CPA_NM[4];
 extern const uint16_t ALARM_TCPA_MIN[4];
 
 // traffic.c: the other boats from the LoRa packets, our own position packets, mesh relays, collision alarm
-#define MAX_TARGETS 30
+#define MAX_TARGETS 60
 typedef struct {
   uint32_t id;
   char name[NAV_NAME_LEN];
   uint8_t type;                       // 0 boat, 1 person, 2 object
   bool simulated, relayed, stale;
+  bool ais;                           // from AIS (id = MMSI), else a Navigate node over LoRa
+  uint8_t shipType;                   // AIS ship type, 0 = unknown
   double lat, lon;
   float cog, sog;
   int64_t lastUs;
@@ -143,9 +152,31 @@ void mob_clear(void);
 double nav_dist_nm(double lat1, double lon1, double lat2, double lon2);
 double nav_bearing(double lat1, double lon1, double lat2, double lon2);
 
+// wifi.c: the boat's WiFi through the ESP32-C6; NMEA over TCP (client) and UDP (listener)
+typedef struct {
+  bool started, connected;
+  char ip[16];
+  bool tcpUp;
+  uint32_t tcpLines, udpLines, aisMsgs;
+} net_state_t;
+void net_start(void);
+void net_restart(void);           // after the settings changed
+net_state_t net_state(void);
+// ais.c
+void ais_feed(const char* sentence);
+// traffic.c, for AIS
+void traffic_ais_position(uint32_t mmsi, double lat, double lon, float cog, float sog);
+void traffic_ais_static(uint32_t mmsi, const char* name, uint8_t shipType);
+// nmea.c: from the network; used when the Heltec has no GPS fix (auto) or always (setting)
+void nmea_gps_net(const char* s);
+extern const float RADAR_RANGES[7];
+
 // chart.c
 lv_obj_t* chart_create(lv_obj_t* parent);
 void chart_follow(void);      // back to following the boat (after a MOB)
+// radar.c
+lv_obj_t* radar_create(lv_obj_t* parent);
+void radar_refresh(void);
 // compass.c
 lv_obj_t* compass_create(lv_obj_t* parent);
 void compass_refresh(void);

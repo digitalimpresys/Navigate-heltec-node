@@ -240,15 +240,17 @@ static void overlay_draw(lv_event_t* e) {
   nav_state_t s = nav_snapshot();
   draw_plot(layer, area.x1, area.y1, &s);
   // Other boats
+  nav_settings_t cfg = settings_get();
   for(int i = 0; i < nTargets; i++) {
     const target_t* t = &targets[i];
+    if(t->ais ? !cfg.showAis : !cfg.showLora) continue;
     double wx, wy;
     to_world(t->lat, t->lon, zoom, &wx, &wy);
     float x, y;
     rot_fwd(wx - cx, wy - cy, &x, &y);
     x += mx; y += my;
     if(x < area.x1 - 40 || x > area.x2 + 40 || y < area.y1 - 40 || y > area.y2 + 40) continue;
-    lv_color_t col = t->alarm && !t->muted ? lv_color_hex(0xE53935) : (t->stale ? lv_color_hex(0x8A97A6) : lv_color_hex(0xF08C00));
+    lv_color_t col = t->alarm && !t->muted ? lv_color_hex(0xE53935) : (t->stale ? lv_color_hex(0x8A97A6) : lv_color_hex(t->ais ? 0x3B82F6 : 0xF08C00));
     if(t->sog > 0.5f && !t->stale) {
       float a = (t->cog - viewAngle) * (float)M_PI / 180.0f, len = 30 + t->sog * 4;
       draw_line(layer, x, y, x + sinf(a) * len, y - cosf(a) * len, col, 3);

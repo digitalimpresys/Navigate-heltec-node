@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
@@ -24,7 +25,7 @@
 #define C_ALARM 0xE53935
 
 #define NAVBAR_H 84
-enum { PAGE_CHART, PAGE_INSTR, PAGE_COMPASS, PAGE_BOATS, PAGE_CHAT, PAGE_SETUP, PAGES };
+enum { PAGE_CHART, PAGE_RADAR, PAGE_INSTR, PAGE_COMPASS, PAGE_BOATS, PAGE_CHAT, PAGE_SETUP, PAGES };
 
 static const char* TAG = "ui";
 static lv_display_t* disp;
@@ -134,6 +135,7 @@ static void show_page(int p) {
   if(kb) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
   if(p == PAGE_CHART) chart_refresh();
   if(p == PAGE_COMPASS) compass_refresh();
+  if(p == PAGE_RADAR) radar_refresh();
   if(p == PAGE_CHAT) chatShownStamp = 0xFFFFFFFF;
 }
 
@@ -308,13 +310,20 @@ static void build_chat(lv_obj_t* parent) {
 
 // Recipients: everybody, then the boats heard now; the chosen one stays chosen while it is heard
 static void chat_update_recipients(int n) {
-  bool same = chatToCount == n + 1;
-  for(int i = 0; same && i < n; i++) same = chatToIds[i + 1] == tgt[i].id && !strcmp(chatToNames[i + 1], tgt[i].name);
+  int lora = 0;
+  for(int i = 0; i < n; i++) if(!tgt[i].ais) lora++;
+  bool same = chatToCount == lora + 1;
+  for(int i = 0, k = 1; same && i < n; i++) {
+    if(tgt[i].ais) continue;
+    same = chatToIds[k] == tgt[i].id && !strcmp(chatToNames[k], tgt[i].name);
+    k++;
+  }
   if(same) return;
   uint32_t selId = chatToIds[chatSel < chatToCount ? chatSel : 0];
   chatToCount = 1;
   chatSel = 0;
   for(int i = 0; i < n && chatToCount <= MAX_TARGETS; i++) {
+    if(tgt[i].ais) continue;  // AIS ships do not get our chat
     chatToIds[chatToCount] = tgt[i].id;
     strcpy(chatToNames[chatToCount], tgt[i].name);
     if(selId && tgt[i].id == selId) chatSel = chatToCount;
@@ -366,22 +375,56 @@ static void refresh_chat(int nTargets) {
 
 // ---------- settings ----------
 
-static void save_name(void) {
+enum { F_NAME, F_SSID, F_PASS, F_AISHOST, F_AISPORT, F_UDPPORT };
+static lv_obj_t* netInfo;
+
+static void field_save(lv_obj_t* ta, int f) {
   nav_settings_t s = settings_get();
-  strncpy(s.name, lv_textarea_get_text(taName), NAV_NAME_LEN - 1);
-  s.name[NAV_NAME_LEN - 1] = '\0';
+  const char* t = lv_textarea_get_text(ta);
+  bool net = true;
+  switch(f) {
+    case F_NAME: strncpy(s.name, t, NAV_NAME_LEN - 1); s.name[NAV_NAME_LEN - 1] = '\0'; net = false; break;
+    case F_SSID: if(!strcmp(s.wifiSsid, t)) return; strncpy(s.wifiSsid, t, sizeof(s.wifiSsid) - 1); break;
+    case F_PASS: if(!strcmp(s.wifiPass, t)) return; strncpy(s.wifiPass, t, sizeof(s.wifiPass) - 1); break;
+    case F_AISHOST: if(!strcmp(s.aisHost, t)) return; strncpy(s.aisHost, t, sizeof(s.aisHost) - 1); break;
+    case F_AISPORT: if(s.aisPort == (uint16_t)atoi(t)) return; s.aisPort = (uint16_t)atoi(t); break;
+    case F_UDPPORT: if(s.udpPort == (uint16_t)atoi(t)) return; s.udpPort = (uint16_t)atoi(t); break;
+  }
   settings_set(&s);
+  if(net) net_restart();
 }
 
-static void ta_event(lv_event_t* e) {
+// Every text field of Options: the keyboard opens on it, the value is kept when the keyboard closes
+static void field_event(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
+  lv_obj_t* ta = lv_event_get_target(e);
+  int f = (int)(intptr_t)lv_event_get_user_data(e);
   if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
-    lv_keyboard_set_textarea(kb, taName);
+    lv_keyboard_set_mode(kb, (f == F_AISPORT || f == F_UDPPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+    lv_keyboard_set_textarea(kb, ta);
     lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
   } else if(code == LV_EVENT_READY || code == LV_EVENT_DEFOCUSED || code == LV_EVENT_CANCEL) {
-    save_name();
+    field_save(ta, f);
     lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
   }
+}
+
+static lv_obj_t* field(lv_obj_t* row, int f, const char* value, const char* placeholder, bool password) {
+  lv_obj_t* ta = lv_textarea_create(row);
+  lv_textarea_set_one_line(ta, true);
+  lv_textarea_set_text(ta, value);
+  lv_textarea_set_placeholder_text(ta, placeholder);
+  if(password) lv_textarea_set_password_mode(ta, true);
+  lv_obj_set_width(ta, 400);
+  lv_obj_set_style_text_font(ta, &lv_font_montserrat_28, 0);
+  lv_obj_add_event_cb(ta, field_event, LV_EVENT_ALL, (void*)(intptr_t)f);
+  return ta;
+}
+
+static void gps_src_event(lv_event_t* e) {
+  nav_settings_t s = settings_get();
+  s.gpsSource = lv_dropdown_get_selected(lv_event_get_target(e));
+  settings_set(&s);
 }
 
 static void share_event(lv_event_t* e) {
@@ -465,16 +508,10 @@ static void build_setup(lv_obj_t* parent) {
   lv_obj_add_flag(col, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t* r = setup_row(col, "Nome della barca");
-  taName = lv_textarea_create(r);
-  lv_textarea_set_one_line(taName, true);
-  lv_textarea_set_max_length(taName, NAV_NAME_LEN - 1);
   char name[NAV_NAME_LEN];
   settings_boat_name(name);
-  lv_textarea_set_text(taName, s.name[0] ? s.name : "");
-  lv_textarea_set_placeholder_text(taName, name);
-  lv_obj_set_width(taName, 400);
-  lv_obj_set_style_text_font(taName, &lv_font_montserrat_28, 0);
-  lv_obj_add_event_cb(taName, ta_event, LV_EVENT_ALL, NULL);
+  taName = field(r, F_NAME, s.name, name, false);
+  lv_textarea_set_max_length(taName, NAV_NAME_LEN - 1);
 
   r = setup_row(col, "Trasmetti la posizione");
   lv_obj_t* sw = lv_switch_create(r);
@@ -507,6 +544,31 @@ static void build_setup(lv_obj_t* parent) {
     lv_obj_center(l);
   }
 
+  lv_obj_t* hdr = text(col, "Rete WiFi di bordo", &lv_font_montserrat_28, C_TEXT);
+  lv_obj_set_style_pad_top(hdr, 10, 0);
+  r = setup_row(col, "Nome della rete");
+  field(r, F_SSID, s.wifiSsid, "es. RUT956", false);
+  r = setup_row(col, "Password");
+  field(r, F_PASS, s.wifiPass, "", true);
+  r = setup_row(col, "Ricevitore AIS (TCP)");
+  field(r, F_AISHOST, s.aisHost, "192.168.1.100", false);
+  r = setup_row(col, "Porta AIS");
+  char num[8];
+  snprintf(num, sizeof(num), "%u", s.aisPort);
+  field(r, F_AISPORT, num, "2000", false);
+  r = setup_row(col, "NMEA dal router (UDP)");
+  snprintf(num, sizeof(num), "%u", s.udpPort);
+  field(r, F_UDPPORT, num, "10110 (0 = no)", false);
+  r = setup_row(col, "GPS da usare");
+  lv_obj_t* dg = lv_dropdown_create(r);
+  lv_dropdown_set_options(dg, "Heltec, poi rete\nSolo Heltec\nSolo rete (AIS / router)");
+  lv_dropdown_set_selected(dg, s.gpsSource);
+  style_dropdown(dg);
+  lv_obj_add_event_cb(dg, gps_src_event, LV_EVENT_VALUE_CHANGED, NULL);
+  netInfo = text(col, "", &lv_font_montserrat_20, C_DIM);
+  lv_obj_set_width(netInfo, LV_PCT(100));
+  lv_label_set_long_mode(netInfo, LV_LABEL_LONG_WRAP);
+
   r = setup_row(col, "Luminosita'");
   lv_obj_t* sl = lv_slider_create(r);
   lv_obj_set_width(sl, 400);
@@ -528,8 +590,6 @@ static void build_setup(lv_obj_t* parent) {
   lv_obj_set_size(kb, LV_PCT(100), LV_PCT(40));
   lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_event_cb(kb, ta_event, LV_EVENT_READY, NULL);
-  lv_obj_add_event_cb(kb, ta_event, LV_EVENT_CANCEL, NULL);
 }
 
 // ---------- alarm banner ----------
@@ -692,14 +752,21 @@ static void refresh_instruments(const nav_state_t* s, int64_t now) {
   }
 }
 
-static void refresh_boats(int n, const nav_state_t* s) {
+static void refresh_boats(int nAll, const nav_state_t* s) {
+  // The boats the LoRa / AIS buttons of the radar let through; alarming ones always
+  static target_t shown[MAX_TARGETS];
+  nav_settings_t cfg = settings_get();
+  int n = 0;
+  for(int i = 0; i < nAll; i++) {
+    if((tgt[i].alarm && !tgt[i].muted) || (tgt[i].ais ? cfg.showAis : cfg.showLora)) shown[n++] = tgt[i];
+  }
   if(n) lv_obj_add_flag(boatEmpty, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_clear_flag(boatEmpty, LV_OBJ_FLAG_HIDDEN);
   lv_table_set_row_count(boatTable, n + 1);
   for(int i = 0; i < n; i++) {
-    const target_t* t = &tgt[i];
-    char b[40];
-    snprintf(b, sizeof(b), "%s%s%s", t->alarm && !t->muted ? "! " : "", t->name, t->stale ? " (vecchio)" : "");
+    const target_t* t = &shown[i];
+    char b[48];
+    snprintf(b, sizeof(b), "%s%s%s%s", t->alarm && !t->muted ? "! " : "", t->ais ? "AIS " : "", t->name, t->stale ? " (vecchio)" : "");
     lv_table_set_cell_value(boatTable, i + 1, 0, b);
     if(s->gpsFix) {
       snprintf(b, sizeof(b), "%.2f", t->distNm); lv_table_set_cell_value(boatTable, i + 1, 1, b);
@@ -738,6 +805,17 @@ static void refresh(lv_timer_t* timer) {
     lv_obj_add_flag(alarmBar, LV_OBJ_FLAG_HIDDEN);
   }
   if(page == PAGE_BOATS) refresh_boats(n, &s);
+  if(page == PAGE_RADAR) radar_refresh();
+  if(page == PAGE_SETUP && netInfo) {
+    net_state_t ns = net_state();
+    nav_settings_t cs = settings_get();
+    if(!cs.wifiSsid[0]) lv_label_set_text(netInfo, "WiFi spento: inserisca il nome della rete di bordo.");
+    else
+      label_fmt(netInfo, "WiFi: %s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
+                !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : "in collegamento..."),
+                ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort, ns.tcpUp ? "collegato" : "non collegato",
+                (unsigned long)ns.tcpLines, (unsigned long)ns.aisMsgs, cs.udpPort, (unsigned long)ns.udpLines);
+  }
   if(page == PAGE_CHAT) refresh_chat(n);
   int unread = chat_unread();
   label_fmt(navChatLabel, unread ? LV_SYMBOL_ENVELOPE "\nChat (%d)" : LV_SYMBOL_ENVELOPE "\nChat", unread);
@@ -785,6 +863,7 @@ static void build(void) {
   chart_create(pages[PAGE_CHART]);
   build_instruments(pages[PAGE_INSTR]);
   compass_create(pages[PAGE_COMPASS]);
+  radar_create(pages[PAGE_RADAR]);
   build_boats(pages[PAGE_BOATS]);
   build_chat(pages[PAGE_CHAT]);
   build_setup(pages[PAGE_SETUP]);
@@ -808,7 +887,7 @@ static void build(void) {
   lv_obj_set_style_pad_column(navBar, 8, 0);
   lv_obj_set_flex_flow(navBar, LV_FLEX_FLOW_ROW);
   lv_obj_clear_flag(navBar, LV_OBJ_FLAG_SCROLLABLE);
-  static const char* names[PAGES] = {LV_SYMBOL_IMAGE "\nCarta", LV_SYMBOL_EYE_OPEN "\nStrumenti", LV_SYMBOL_GPS "\nBussola",
+  static const char* names[PAGES] = {LV_SYMBOL_IMAGE "\nCarta", LV_SYMBOL_REFRESH "\nRadar", LV_SYMBOL_EYE_OPEN "\nStrumenti", LV_SYMBOL_GPS "\nBussola",
                                      LV_SYMBOL_LIST "\nBarche", LV_SYMBOL_ENVELOPE "\nChat", LV_SYMBOL_SETTINGS "\nOpzioni"};
   for(int i = 0; i < PAGES; i++) {
     navBtn[i] = lv_button_create(navBar);
