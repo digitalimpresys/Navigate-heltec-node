@@ -8,3 +8,7 @@ dependencies:
   espressif/esp_lvgl_port: "~2.6.0"
   # The Heltec V4 in the USB-A port: its ESP32-S3 USB port is a CDC-ACM serial port
   espressif/usb_host_cdc_acm: "^2"
+  # WiFi through the ESP32-C6 on the board (SDIO): the esp_wifi API runs on the C6 by ESP-Hosted.
+  # The 2.x line, as the C6 firmware the boards come with.
+  espressif/esp_wifi_remote: ">=0.10,<1.0"
+  espressif/esp_hosted: "~2.0"

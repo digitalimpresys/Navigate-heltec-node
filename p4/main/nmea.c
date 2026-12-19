@@ -47,7 +47,22 @@ static double coord(const char* v, const char* hemi) {
   return d;
 }
 
-void nmea_gps(const char* s) {
+static int64_t heltecFixUs = 0;
+
+static void gps_parse(const char* s, bool fromHeltec);
+
+void nmea_gps(const char* s) { gps_parse(s, true); }
+
+// Network GPS (AIS receiver, router): with "auto" only while the Heltec has had no fix for 5 s
+void nmea_gps_net(const char* s) {
+  uint8_t src = settings_get().gpsSource;
+  if(src == 1) return;
+  if(src == 0 && heltecFixUs && esp_timer_get_time() - heltecFixUs < 5000000) return;
+  gps_parse(s, false);
+}
+
+static void gps_parse(const char* s, bool fromHeltec) {
+  if(fromHeltec && settings_get().gpsSource == 2) return;
   if(!nmea_checksum_ok(s)) return;
   char buf[128], *f[MAX_FIELDS];
   int n = fields(s, buf, sizeof(buf), f);
@@ -66,6 +81,7 @@ void nmea_gps(const char* s) {
       g_nav.utcValid = true;
     }
     g_nav.gpsFix = fix && !isnan(lat) && !isnan(lon);
+    if(fromHeltec && g_nav.gpsFix) heltecFixUs = now;
     if(g_nav.gpsFix) {
       g_nav.lat = lat;
       g_nav.lon = lon;

@@ -26,7 +26,9 @@ void app_main(void) {
   settings_load();
   traffic_start();  // before the screen: the chart asks for the boats as soon as it is built
   blackbox_start();
+  settings_restore_sd();  // the copy on the card, if an installation erased the flash
   route_init();     // after the microSD: route and track from the card
   ui_start();
   modem_start();
+  net_start();      // the boat's WiFi, if a network is set in Options
 }

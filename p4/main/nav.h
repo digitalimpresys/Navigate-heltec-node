@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.6.1-p4"
+#define NAV_VERSION "0.9.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -66,8 +66,23 @@ typedef struct {
   uint8_t zoom;                       // chart zoom level
   uint8_t brightness;                 // screen, percent
   uint8_t chartUp;                    // 0 north up, 1 course up, 2 heading up
+  bool showLora, showAis;             // which boats the chart, the radar and the list show (the alarm sees all)
+  uint8_t radarRange;                 // index in RADAR_RANGES
+  char wifiSsid[33], wifiPass[65];    // the boat's WiFi (station); empty = off
+  char aisHost[40];                   // NMEA over TCP (AIS + GPS), e.g. the QK-A026+: "192.168.1.100"
+  uint16_t aisPort;                   // 2000
+  uint16_t udpPort;                   // NMEA received over UDP (the router's NMEA forwarding), 0 = off
+  uint8_t gpsSource;                  // 0 auto (Heltec, else network), 1 Heltec only, 2 network only
+  float alarmCpaNm;                   // profile 4 (custom): passing distance...
+  uint8_t alarmTcpaMin;               // ...and warning time
+  uint8_t webTiles;                   // web app chart: 0 OpenStreetMap online, 1 the microSD, 2 none
+  bool webSound;                      // web app: alarm sound on the phone
+  char lang[3];                       // web app language: "it" or "en"
 } nav_settings_t;
+float settings_alarm_cpa(const nav_settings_t* s);     // of the chosen profile, custom included
+float settings_alarm_tcpa_min(const nav_settings_t* s);
 void settings_load(void);
+void settings_restore_sd(void);             // after the microSD: settings from the card if the flash was erased
 nav_settings_t settings_get(void);
 void settings_set(const nav_settings_t* s); // stores and applies
 void settings_boat_name(char* out);         // the name sent over LoRa
@@ -75,12 +90,14 @@ extern const float ALARM_CPA_NM[4];
 extern const uint16_t ALARM_TCPA_MIN[4];
 
 // traffic.c: the other boats from the LoRa packets, our own position packets, mesh relays, collision alarm
-#define MAX_TARGETS 30
+#define MAX_TARGETS 60
 typedef struct {
   uint32_t id;
   char name[NAV_NAME_LEN];
   uint8_t type;                       // 0 boat, 1 person, 2 object
   bool simulated, relayed, stale;
+  bool ais;                           // from AIS (id = MMSI), else a Navigate node over LoRa
+  uint8_t shipType;                   // AIS ship type, 0 = unknown
   double lat, lon;
   float cog, sog;
   int64_t lastUs;
@@ -93,6 +110,10 @@ void traffic_rx(const char* hex, int rssi);      // an RX line from the modem
 void traffic_tx_result(bool ok);                 // TXOK / TXERR / BUSY / DUTY from the modem
 int traffic_copy(target_t* out, int max);        // the current targets, worst alarm first
 void traffic_mute_alarms(void);                  // silence the alarms of the boats now alarming, 10 minutes
+void traffic_unmute_all(void);
+void traffic_set_quiet(uint32_t id, bool on);    // a boat that never sounds the alarm (until power-off), as on the Heltec
+int traffic_quiet_list(uint32_t* out, int max);
+uint32_t traffic_relay_count(void);
 uint32_t traffic_tx_count(void);
 float nav_heading(void);                         // compass heading if fresh, else the last GPS course
 
@@ -113,39 +134,101 @@ int chat_copy(chat_msg_t* out, int max);                             // oldest f
 uint32_t chat_stamp(void);                                           // changes when the list changes
 int chat_unread(void);
 void chat_mark_all_read(void);                                       // tells the senders "read"
+void chat_mark_read(uint32_t peer, bool all);                        // one conversation (all = the messages to everybody)
 
 // tiles.c: chart tiles from the microSD, decoded by the hardware JPEG decoder and kept in PSRAM
 void tiles_new_frame(void);
 const void* tiles_get(int z, int x, int y);   // an image source (decoded tile or "S:" file path), NULL if none
 
-// route.c: route, track, man overboard (used only from the LVGL task)
-#define ROUTE_MAX 60
+// route.c: track, man overboard (used only from the LVGL task)
 #define TRACK_MAX 4000
-typedef struct { double lat, lon; } route_pt_t;
-typedef struct { route_pt_t p[ROUTE_MAX]; int n; int active; } route_t;   // active: waypoint steered to, -1 = none
 typedef struct { float lat, lon; } track_pt_t;
-typedef struct { track_pt_t* p; int n, head; } track_t;                   // ring buffer, head = next free
+typedef struct { track_pt_t* p; int n, head; uint32_t id, total; } track_t; // ring buffer, head = next free; total = points since the start (web app)
 typedef struct { bool active; double lat, lon; int64_t us; } mob_t;
-extern route_t g_route;
 extern track_t g_track;
 extern mob_t g_mob;
 void route_init(void);
 void route_tick(void);
-void route_save(void);
-void route_insert(int at, double lat, double lon);
-void route_delete(int i);
-void route_clear(void);
-void route_start(void);
-void route_stop(void);
 void track_clear(void);
 void mob_set(void);
 void mob_clear(void);
+
+// plan.c: waypoints and routes, shared with the web app (/sdcard/navigate/userdata.json). Lock around reads.
+#define WP_MAX 100
+#define RT_MAX 20
+#define RT_WPS 40
+#define PLAN_JSON_MAX 24576
+typedef struct { int id; char name[24]; double lat, lon; } wp_t;
+typedef struct { int id; char name[24]; int wps[RT_WPS]; int n; } rt_t;
+typedef struct {
+  wp_t wps[WP_MAX]; int nWps;
+  int dest, nextId;                   // destination waypoint id, 0 = none
+  rt_t routes[RT_MAX]; int nRoutes;
+  int route, nextRouteId;             // followed route id, 0 = none
+  uint32_t version;                   // goes up at every change
+} plan_t;
+extern plan_t g_plan;
+void plan_init(void);
+void plan_lock(void);
+void plan_unlock(void);
+wp_t* plan_wp(int id);
+rt_t* plan_rt(int id);
+void plan_changed(void);              // after changing g_plan (locked): saves, version + 1
+int plan_json(char* buf, size_t n);
+bool plan_set_json(const char* text); // the whole document from the web app
+int plan_add_wp(const char* name, double lat, double lon);
+void plan_delete_wp(int id);
+void plan_rename_wp(int id, const char* name);
+void plan_go(int id);                 // destination on / off
+void plan_follow(int routeId);        // follow / stop
+int plan_new_route(const char* name);
+void plan_delete_route(int id);
+void plan_rename_route(int id, const char* name);
+void plan_route_add(int rid, int wp);
+void plan_route_remove(int rid, int i);
+void plan_route_move(int rid, int i, int d);
+double plan_route_nm(const rt_t* r, int from);
+void plan_tick(void);
+// plan_ui.c: the Waypoint page, the waypoint card on the chart, the name and confirm dialogs
+void plan_page_create(lv_obj_t* parent);
+void plan_page_refresh(bool force);
+void plan_sheet(int wpId);
+void plan_ui_reset(void);            // card for a waypoint tapped on the chart
+void ui_prompt(const char* title, const char* initial, void (*done)(const char* text, void* ctx), void* ctx);
+void ui_confirm(const char* question, const char* yes, void (*done)(void* ctx), void* ctx);
+void ui_show_chart_at(double lat, double lon);   // ui.c: the chart page, centred there
+void chart_center(double lat, double lon);       // chart.c
 double nav_dist_nm(double lat1, double lon1, double lat2, double lon2);
 double nav_bearing(double lat1, double lon1, double lat2, double lon2);
+
+// wifi.c: the boat's WiFi through the ESP32-C6; NMEA over TCP (client) and UDP (listener)
+typedef struct {
+  bool started, connected;
+  char ip[16];
+  uint8_t lastReason;             // why the last attempt failed (wifi_err_reason_t), 0 = none yet
+  uint32_t tries;                 // connection attempts since the start
+  bool tcpUp;
+  uint32_t tcpLines, udpLines, aisMsgs;
+} net_state_t;
+void net_start(void);
+void net_restart(void);           // after the settings changed
+net_state_t net_state(void);
+void web_start(void);             // web.c: the page on the boat's network
+// ais.c
+void ais_feed(const char* sentence);
+// traffic.c, for AIS
+void traffic_ais_position(uint32_t mmsi, double lat, double lon, float cog, float sog);
+void traffic_ais_static(uint32_t mmsi, const char* name, uint8_t shipType);
+// nmea.c: from the network; used when the Heltec has no GPS fix (auto) or always (setting)
+void nmea_gps_net(const char* s);
+extern const float RADAR_RANGES[7];
 
 // chart.c
 lv_obj_t* chart_create(lv_obj_t* parent);
 void chart_follow(void);      // back to following the boat (after a MOB)
+// radar.c
+lv_obj_t* radar_create(lv_obj_t* parent);
+void radar_refresh(void);
 // compass.c
 lv_obj_t* compass_create(lv_obj_t* parent);
 void compass_refresh(void);

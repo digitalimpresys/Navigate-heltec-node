@@ -2,9 +2,8 @@
 // the T-Deck), our boat, the boats heard over LoRa, the route, the track and the man overboard point.
 // Drag to move (the chart stops following the boat), + and - to zoom, the target button to follow the boat
 // again, NORD / ROTTA / PRUA for what points up.
-// Plotting (pencil button): a tap adds a waypoint at the end of the route, a tap on a leg splits it with a new
-// waypoint, a waypoint held down can be dragged; the bar at the bottom starts the route, deletes the chosen
-// waypoint, clears the route or the track.
+// Waypoints as in the web app: a long press on the chart adds one there (its name is asked), a tap on one opens
+// its card (go to, rename, delete). Lists, routes and the track are on the Waypoint page.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,9 +18,7 @@
 
 typedef struct { lv_obj_t* img; int z, x, y; bool shown; } tile_slot_t;
 
-static lv_obj_t *map, *overlay, *lblInfo, *lblNoChart, *btnFollow, *lblUp, *btnEdit, *editBar, *btnGo, *btnDel;
-static bool editMode = false;
-static int selWp = -1, pressWp = -1, dragWp = -1;
+static lv_obj_t *map, *overlay, *lblInfo, *lblNoChart, *btnFollow, *lblUp;
 static bool moved = false;
 static int32_t movedPx = 0;
 static int upMode = 0;          // 0 north up, 1 course (GPS) up, 2 heading (compass) up
@@ -197,26 +194,79 @@ static void draw_plot(lv_layer_t* layer, float ox, float oy, const nav_state_t* 
       px = x; py = y; have = true;
     }
   }
-  // Route
-  float rx[ROUTE_MAX], ry[ROUTE_MAX];
-  for(int i = 0; i < g_route.n; i++) {
-    to_screen(g_route.p[i].lat, g_route.p[i].lon, &rx[i], &ry[i]);
-    rx[i] += ox; ry[i] += oy;
+  // Waypoints, the followed route and the line to the destination, as the web app draws them
+  plan_lock();
+  const rt_t* ar = plan_rt(g_plan.route);
+  if(ar) {
+    float px = 0, py = 0;
+    bool have = false;
+    for(int i = 0; i < ar->n; i++) {
+      const wp_t* w = plan_wp(ar->wps[i]);
+      if(!w) continue;
+      float x, y;
+      to_screen(w->lat, w->lon, &x, &y);
+      x += ox; y += oy;
+      if(have) {
+        draw_line(layer, px, py, x, y, lv_color_hex(C_ROUTE), 4);
+        float len = hypotf(x - px, y - py);
+        if(len > 60) {  // an arrow in the middle of the leg, the way to go
+          float ux = (x - px) / len, uy = (y - py) / len, mx = (x + px) / 2, my = (y + py) / 2;
+          lv_draw_triangle_dsc_t d;
+          lv_draw_triangle_dsc_init(&d);
+          d.bg_color = lv_color_hex(C_ROUTE);
+          d.bg_opa = LV_OPA_COVER;
+          d.p[0].x = mx + ux * 12;            d.p[0].y = my + uy * 12;
+          d.p[1].x = mx - ux * 8 - uy * 9;    d.p[1].y = my - uy * 8 + ux * 9;
+          d.p[2].x = mx - ux * 8 + uy * 9;    d.p[2].y = my - uy * 8 - ux * 9;
+          lv_draw_triangle(layer, &d);
+        }
+      }
+      px = x; py = y; have = true;
+    }
   }
-  for(int i = 1; i < g_route.n; i++) draw_line(layer, rx[i - 1], ry[i - 1], rx[i], ry[i], lv_color_hex(C_ROUTE), 4);
-  // From the boat to the waypoint steered to
-  if(s->gpsFix && g_route.active >= 0 && g_route.active < g_route.n) {
-    float bx, by;
+  const wp_t* dw = plan_wp(g_plan.dest);
+  if(s->gpsFix && dw) {
+    float bx, by, dx, dy;
     to_screen(s->lat, s->lon, &bx, &by);
-    draw_line(layer, bx + ox, by + oy, rx[g_route.active], ry[g_route.active], lv_color_hex(0xF5A623), 4);
+    to_screen(dw->lat, dw->lon, &dx, &dy);
+    lv_draw_line_dsc_t l;
+    lv_draw_line_dsc_init(&l);
+    l.color = lv_color_hex(0xE5383B);
+    l.width = 4;
+    l.dash_width = 14;
+    l.dash_gap = 10;
+    l.p1.x = bx + ox; l.p1.y = by + oy;
+    l.p2.x = dx + ox; l.p2.y = dy + oy;
+    lv_draw_line(layer, &l);
   }
-  for(int i = 0; i < g_route.n; i++) {
-    bool sel = editMode && i == selWp, act = i == g_route.active;
-    draw_dot(layer, rx[i], ry[i], sel ? 22 : 17, lv_color_hex(sel ? 0xF5A623 : (act ? 0xF5A623 : 0xFFFFFF)), lv_color_hex(C_ROUTE));
-    char n[8];
-    snprintf(n, sizeof(n), "%d", i + 1);
-    draw_center_text(layer, rx[i], ry[i], n, lv_color_hex(0x10202E));
+  int w0 = lv_obj_get_width(map), h0 = lv_obj_get_height(map);
+  for(int i = 0; i < g_plan.nWps; i++) {
+    const wp_t* w = &g_plan.wps[i];
+    float x, y;
+    to_screen(w->lat, w->lon, &x, &y);
+    if(x < -60 || y < -60 || x > w0 + 60 || y > h0 + 60) continue;
+    x += ox; y += oy;
+    lv_color_t col = lv_color_hex(w->id == g_plan.dest ? 0xE5383B : 0x7A2EA0);
+    lv_draw_arc_dsc_t a;
+    lv_draw_arc_dsc_init(&a);
+    a.color = col;
+    a.width = 4;
+    a.center.x = x; a.center.y = y;
+    a.radius = 11;
+    a.start_angle = 0; a.end_angle = 360;
+    lv_draw_arc(layer, &a);
+    draw_line(layer, x - 17, y, x + 17, y, col, 3);
+    draw_line(layer, x, y - 17, x, y + 17, col, 3);
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.color = col;
+    d.font = &lv_font_montserrat_20;
+    d.text = w->name;
+    d.align = LV_TEXT_ALIGN_CENTER;
+    lv_area_t ta = {(int32_t)x - 120, (int32_t)y - 46, (int32_t)x + 120, (int32_t)y - 20};
+    lv_draw_label(layer, &d, &ta);
   }
+  plan_unlock();
   // Man overboard
   if(g_mob.active) {
     float mx2, my2;
@@ -240,15 +290,17 @@ static void overlay_draw(lv_event_t* e) {
   nav_state_t s = nav_snapshot();
   draw_plot(layer, area.x1, area.y1, &s);
   // Other boats
+  nav_settings_t cfg = settings_get();
   for(int i = 0; i < nTargets; i++) {
     const target_t* t = &targets[i];
+    if(t->ais ? !cfg.showAis : !cfg.showLora) continue;
     double wx, wy;
     to_world(t->lat, t->lon, zoom, &wx, &wy);
     float x, y;
     rot_fwd(wx - cx, wy - cy, &x, &y);
     x += mx; y += my;
     if(x < area.x1 - 40 || x > area.x2 + 40 || y < area.y1 - 40 || y > area.y2 + 40) continue;
-    lv_color_t col = t->alarm && !t->muted ? lv_color_hex(0xE53935) : (t->stale ? lv_color_hex(0x8A97A6) : lv_color_hex(0xF08C00));
+    lv_color_t col = t->alarm && !t->muted ? lv_color_hex(0xE53935) : (t->stale ? lv_color_hex(0x8A97A6) : lv_color_hex(t->ais ? 0x3B82F6 : 0xF08C00));
     if(t->sog > 0.5f && !t->stale) {
       float a = (t->cog - viewAngle) * (float)M_PI / 180.0f, len = 30 + t->sog * 4;
       draw_line(layer, x, y, x + sinf(a) * len, y - cosf(a) * len, col, 3);
@@ -275,44 +327,26 @@ static void set_follow(bool on) {
   lv_obj_set_style_bg_color(btnFollow, lv_color_hex(on ? 0x2ECC71 : 0x13263A), 0);
 }
 
-// Hit tests on the map object's own coordinates
+// The waypoint under a point of the map object, 0 if none
 static int wp_hit(float x, float y) {
-  int best = -1;
-  float bd = 34 * 34;
-  for(int i = 0; i < g_route.n; i++) {
+  int best = 0;
+  float bd = 36 * 36;
+  plan_lock();
+  for(int i = 0; i < g_plan.nWps; i++) {
     float wx, wy;
-    to_screen(g_route.p[i].lat, g_route.p[i].lon, &wx, &wy);
+    to_screen(g_plan.wps[i].lat, g_plan.wps[i].lon, &wx, &wy);
     float d = (wx - x) * (wx - x) + (wy - y) * (wy - y);
-    if(d < bd) { bd = d; best = i; }
+    if(d < bd) { bd = d; best = g_plan.wps[i].id; }
   }
+  plan_unlock();
   return best;
 }
 
-static int leg_hit(float x, float y) {
-  int best = -1;
-  float bd = 24;
-  for(int i = 1; i < g_route.n; i++) {
-    float x1, y1, x2, y2;
-    to_screen(g_route.p[i - 1].lat, g_route.p[i - 1].lon, &x1, &y1);
-    to_screen(g_route.p[i].lat, g_route.p[i].lon, &x2, &y2);
-    float vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
-    if(l2 < 1) continue;
-    float t = ((x - x1) * vx + (y - y1) * vy) / l2;
-    if(t < 0.1f || t > 0.9f) continue;  // near the ends it is the waypoint's
-    float d = fabsf((x - x1) * vy - (y - y1) * vx) / sqrtf(l2);
-    if(d < bd) { bd = d; best = i - 1; }
-  }
-  return best;
-}
-
-static void update_edit_bar(void) {
-  if(!editBar) return;
-  if(editMode) lv_obj_clear_flag(editBar, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(editBar, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_set_style_bg_color(btnEdit, lv_color_hex(editMode ? 0xC2185B : 0x13263A), 0);
-  lv_label_set_text(lv_obj_get_child(btnGo, 0), g_route.active >= 0 ? "Ferma" : "Naviga");
-  if(editMode && selWp >= 0 && selWp < g_route.n) lv_obj_clear_state(btnDel, LV_STATE_DISABLED);
-  else lv_obj_add_state(btnDel, LV_STATE_DISABLED);
+static double newLat, newLon;
+static void new_wp_named(const char* name, void* ctx) {
+  int id = plan_add_wp(name, newLat, newLon);
+  if(overlay) lv_obj_invalidate(overlay);
+  if(id) plan_sheet(id);
 }
 
 static void local_point(lv_point_t* p) {
@@ -329,46 +363,34 @@ static void map_event(lv_event_t* e) {
   if(!indev) return;
   lv_point_t p;
   if(code == LV_EVENT_PRESSED) {
-    local_point(&p);
-    pressWp = editMode ? wp_hit(p.x, p.y) : -1;
-    dragWp = -1;
     moved = false;
     movedPx = 0;
   } else if(code == LV_EVENT_LONG_PRESSED) {
-    if(pressWp >= 0 && !moved) { dragWp = pressWp; selWp = pressWp; update_edit_bar(); }
+    if(moved) return;
+    local_point(&p);
+    if(wp_hit(p.x, p.y)) return;
+    from_screen(p.x, p.y, &newLat, &newLon);
+    char def[16];
+    plan_lock();
+    snprintf(def, sizeof(def), "WP%d", g_plan.nextId);
+    plan_unlock();
+    ui_prompt("Nome del nuovo waypoint", def, new_wp_named, NULL);
   } else if(code == LV_EVENT_PRESSING) {
     lv_point_t v;
     lv_indev_get_vect(indev, &v);
     movedPx += LV_ABS(v.x) + LV_ABS(v.y);
     if(movedPx > 16) moved = true;
-    if(dragWp >= 0 && dragWp < g_route.n) {
-      local_point(&p);
-      from_screen(p.x, p.y, &g_route.p[dragWp].lat, &g_route.p[dragWp].lon);
-      lv_obj_invalidate(overlay);
-      return;
-    }
-    if(pressWp >= 0 || (!v.x && !v.y)) return;  // on a waypoint: wait for the long press
+    if(!v.x && !v.y) return;
     // Screen movement back to the world, the view being turned
     cx -= v.x * vcos - v.y * vsin;
     cy -= v.x * vsin + v.y * vcos;
     if(follow) set_follow(false);
     layout();
-  } else if(code == LV_EVENT_RELEASED) {
-    if(dragWp >= 0) { route_save(); dragWp = -1; }
   } else if(code == LV_EVENT_SHORT_CLICKED) {
-    if(!editMode || moved) return;
+    if(moved) return;
     local_point(&p);
-    double lat, lon;
-    if(pressWp >= 0) {
-      selWp = selWp == pressWp ? -1 : pressWp;
-    } else {
-      int leg = leg_hit(p.x, p.y);
-      from_screen(p.x, p.y, &lat, &lon);
-      if(leg >= 0) { route_insert(leg + 1, lat, lon); selWp = leg + 1; }
-      else if(g_route.n < ROUTE_MAX) { route_insert(g_route.n, lat, lon); selWp = g_route.n - 1; }
-    }
-    update_edit_bar();
-    lv_obj_invalidate(overlay);
+    int id = wp_hit(p.x, p.y);
+    if(id) plan_sheet(id);
   }
 }
 
@@ -389,25 +411,12 @@ static void btn_minus(lv_event_t* e) { zoom_to(zoom - 1); }
 static void btn_follow(lv_event_t* e) { set_follow(true); chart_refresh(); }
 void chart_follow(void) { if(map) { set_follow(true); chart_refresh(); } }
 
-static void btn_edit(lv_event_t* e) { editMode = !editMode; selWp = -1; update_edit_bar(); lv_obj_invalidate(overlay); }
-static void btn_go(lv_event_t* e) { if(g_route.active >= 0) route_stop(); else route_start(); update_edit_bar(); lv_obj_invalidate(overlay); }
-static void btn_del(lv_event_t* e) { if(selWp >= 0) { route_delete(selWp); selWp = -1; } update_edit_bar(); lv_obj_invalidate(overlay); }
-static void btn_clear_route(lv_event_t* e) { route_clear(); selWp = -1; update_edit_bar(); lv_obj_invalidate(overlay); }
-static void btn_clear_track(lv_event_t* e) { track_clear(); lv_obj_invalidate(overlay); }
-
-static lv_obj_t* bar_button(lv_obj_t* parent, const char* t, lv_event_cb_t cb, lv_event_code_t when) {
-  lv_obj_t* b = lv_button_create(parent);
-  lv_obj_set_height(b, 60);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x13263A), 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_90, 0);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x55657A), LV_STATE_DISABLED);
-  lv_obj_add_event_cb(b, cb, when, NULL);
-  lv_obj_t* l = lv_label_create(b);
-  lv_label_set_text(l, t);
-  lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(l, lv_color_hex(0xE8F1F8), 0);
-  lv_obj_center(l);
-  return b;
+void chart_center(double lat, double lon) {
+  if(!map) return;
+  set_follow(false);
+  to_world(lat, lon, zoom, &cx, &cy);
+  centred = true;
+  layout();
 }
 
 static void show_up(void) {
@@ -515,32 +524,7 @@ lv_obj_t* chart_create(lv_obj_t* parent) {
   map_button(col, LV_SYMBOL_PLUS, btn_plus);
   map_button(col, LV_SYMBOL_MINUS, btn_minus);
   btnFollow = map_button(col, LV_SYMBOL_GPS, btn_follow);
-  btnEdit = map_button(col, LV_SYMBOL_EDIT, btn_edit);
 
-  // Plotting bar, bottom left, only while plotting
-  editBar = lv_obj_create(map);
-  lv_obj_remove_style_all(editBar);
-  lv_obj_set_size(editBar, LV_PCT(86), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(editBar, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_pad_column(editBar, 10, 0);
-  lv_obj_set_style_pad_row(editBar, 10, 0);
-  lv_obj_align(editBar, LV_ALIGN_BOTTOM_LEFT, 12, -110);  // above the floating page bar
-  btnGo = bar_button(editBar, "Naviga", btn_go, LV_EVENT_CLICKED);
-  btnDel = bar_button(editBar, LV_SYMBOL_TRASH " Punto", btn_del, LV_EVENT_CLICKED);
-  bar_button(editBar, "Cancella rotta (tieni)", btn_clear_route, LV_EVENT_LONG_PRESSED);
-  bar_button(editBar, "Cancella traccia (tieni)", btn_clear_track, LV_EVENT_LONG_PRESSED);
-  lv_obj_t* hint = lv_label_create(editBar);
-  lv_label_set_text(hint, "Tocco: nuovo punto  -  tocco su una tratta: la spezza  -  punto tenuto premuto: si sposta");
-  lv_obj_set_style_text_font(hint, &lv_font_montserrat_16, 0);
-  lv_obj_set_style_text_color(hint, lv_color_hex(0x10202E), 0);
-  lv_obj_set_style_bg_color(hint, lv_color_hex(0xFFFFFF), 0);
-  lv_obj_set_style_bg_opa(hint, LV_OPA_70, 0);
-  lv_obj_set_style_pad_all(hint, 6, 0);
-  lv_obj_set_width(hint, LV_PCT(100));
-  lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-  editMode = false;
-  selWp = -1;
-  update_edit_bar();
   set_follow(true);
   upMode = st.chartUp % 3;
   show_up();
@@ -569,20 +553,23 @@ void chart_refresh(void) {
   if(s.gpsFix && g_mob.active) {
     snprintf(nav, sizeof(nav), "\nMOB %03d°  %.2f nm", (int)lround(nav_bearing(s.lat, s.lon, g_mob.lat, g_mob.lon)) % 360,
              nav_dist_nm(s.lat, s.lon, g_mob.lat, g_mob.lon));
-  } else if(s.gpsFix && g_route.active >= 0 && g_route.active < g_route.n) {
-    const route_pt_t* w = &g_route.p[g_route.active];
-    double d = nav_dist_nm(s.lat, s.lon, w->lat, w->lon);
-    int brg = (int)lround(nav_bearing(s.lat, s.lon, w->lat, w->lon)) % 360;
-    if(s.sog >= 0.5f) {
-      int min = (int)lround(d / s.sog * 60);
-      snprintf(nav, sizeof(nav), "\nWP %d  %03d°  %.2f nm  %d:%02d", g_route.active + 1, brg, d, min / 60, min % 60);
-    } else {
-      snprintf(nav, sizeof(nav), "\nWP %d  %03d°  %.2f nm", g_route.active + 1, brg, d);
+  } else if(s.gpsFix) {
+    plan_lock();
+    const wp_t* w = plan_wp(g_plan.dest);
+    if(w) {
+      double d = nav_dist_nm(s.lat, s.lon, w->lat, w->lon);
+      int brg = (int)lround(nav_bearing(s.lat, s.lon, w->lat, w->lon)) % 360;
+      if(s.sog >= 0.5f) {
+        int min = (int)lround(d / s.sog * 60);
+        snprintf(nav, sizeof(nav), "\n%.12s  %03d°  %.2f nm  %d:%02d", w->name, brg, d, min / 60, min % 60);
+      } else {
+        snprintf(nav, sizeof(nav), "\n%.12s  %03d°  %.2f nm", w->name, brg, d);
+      }
     }
+    plan_unlock();
   }
   if(s.gpsFix) snprintf(b, sizeof(b), "%.1f kn  %03d°%s", s.sog, (int)lroundf(nav_heading()) % 360, nav);
   else snprintf(b, sizeof(b), "GPS senza fix");
   lv_label_set_text(lblInfo, b);
-  if(btnGo) lv_label_set_text(lv_obj_get_child(btnGo, 0), g_route.active >= 0 ? "Ferma" : "Naviga");
   layout();
 }
