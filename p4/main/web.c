@@ -178,7 +178,7 @@ static esp_err_t state_get(httpd_req_t* req) {
   sb_str(&b, alarmName ? alarmName : "");
   sb_printf(&b,
             ",\"lora\":{\"ok\":%s,\"tx\":%lu,\"rx\":%lu,\"relay\":%lu,\"freq\":%.3f},\"gpsBaud\":%d,\"sd\":%s,\"battery\":0,"
-            "\"uptime\":%lld,\"sta\":%s,\"staIp\":\"%s\",\"apIp\":\"\",\"msgStamp\":%lu,\"quiet\":[",
+            "\"uptime\":%lld,\"sta\":%s,\"staIp\":\"%s\",\"apIp\":\"192.168.4.1\",\"msgStamp\":%lu,\"quiet\":[",
             tf(s.modemReady), (unsigned long)traffic_tx_count(), (unsigned long)s.rxPackets, (unsigned long)traffic_relay_count(),
             s.loraMhz > 0 ? s.loraMhz : 869.525f, gpsOn ? 115200 : 0, tf(s.sdOk), (long long)(now / 1000000), tf(ns.connected),
             ns.connected ? ns.ip : "", (unsigned long)chat_stamp());

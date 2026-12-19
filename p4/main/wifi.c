@@ -73,16 +73,41 @@ static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   }
 }
 
+// The node's own network, as the other Navigate nodes: "Navigate-<name>", password "navigate", 192.168.4.1
+#define AP_PASS "navigate"
+static void ap_config(wifi_config_t* w) {
+  char name[NAV_NAME_LEN];
+  settings_boat_name(name);
+  memset(w, 0, sizeof(*w));
+  int n = snprintf((char*)w->ap.ssid, sizeof(w->ap.ssid), "Navigate-%s", name);
+  w->ap.ssid_len = n;
+  strcpy((char*)w->ap.password, AP_PASS);
+  w->ap.authmode = WIFI_AUTH_WPA2_PSK;
+  w->ap.max_connection = 4;
+  w->ap.channel = 1;
+}
+
+static void sta_config(wifi_config_t* w, const nav_settings_t* cfg) {
+  memset(w, 0, sizeof(*w));
+  strncpy((char*)w->sta.ssid, cfg->wifiSsid, sizeof(w->sta.ssid));
+  strncpy((char*)w->sta.password, cfg->wifiPass, sizeof(w->sta.password));
+  // Any security the router offers (WPA, WPA2, WPA3): the password decides
+  w->sta.threshold.authmode = WIFI_AUTH_OPEN;
+  w->sta.pmf_cfg.capable = true;
+  w->sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+  w->sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  w->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+}
+
 static void wifi_apply(void) {
   nav_settings_t cfg = settings_get();
-  wifi_config_t w = {0};
-  strncpy((char*)w.sta.ssid, cfg.wifiSsid, sizeof(w.sta.ssid));
-  strncpy((char*)w.sta.password, cfg.wifiPass, sizeof(w.sta.password));
-  w.sta.threshold.authmode = cfg.wifiPass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
+  if(!cfg.wifiSsid[0]) return;
+  wifi_config_t w;
+  sta_config(&w, &cfg);
   esp_wifi_disconnect();
-  esp_wifi_set_config(WIFI_IF_STA, &w);
+  esp_err_t e = esp_wifi_set_config(WIFI_IF_STA, &w);
   esp_wifi_connect();
-  ESP_LOGI(TAG, "network \"%s\"", cfg.wifiSsid);
+  ESP_LOGI(TAG, "boat network \"%s\", password of %d characters: %s", cfg.wifiSsid, (int)strlen(cfg.wifiPass), esp_err_to_name(e));
 }
 
 // Once a second: the address straight from the network interface, not only from the events (with the WiFi
@@ -105,7 +130,7 @@ static void watch_task(void* arg) {
       ESP_LOGI(TAG, "connected, address " IPSTR, IP2STR(&ip.ip));
       generation++;
     }
-    if(have) { down = 0; continue; }
+    if(have || !settings_get().wifiSsid[0]) { down = 0; continue; }
     down++;
     if(down % 15 == 0) {
       wifi_ap_record_t ap;
@@ -128,6 +153,7 @@ static bool wifi_begin(void) {
   esp_netif_init();
   esp_event_loop_create_default();
   staNetif = esp_netif_create_default_wifi_sta();
+  esp_netif_create_default_wifi_ap();
   wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
   esp_err_t err = esp_wifi_init(&ic);
   if(err != ESP_OK) {
@@ -138,28 +164,33 @@ static bool wifi_begin(void) {
   esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, on_event, NULL);
-  esp_wifi_set_mode(WIFI_MODE_STA);
   nav_settings_t cfg = settings_get();
-  wifi_config_t w = {0};
-  strncpy((char*)w.sta.ssid, cfg.wifiSsid, sizeof(w.sta.ssid));
-  strncpy((char*)w.sta.password, cfg.wifiPass, sizeof(w.sta.password));
-  w.sta.threshold.authmode = cfg.wifiPass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
-  esp_wifi_set_config(WIFI_IF_STA, &w);
+  esp_wifi_set_mode(cfg.wifiSsid[0] ? WIFI_MODE_APSTA : WIFI_MODE_AP);
+  wifi_config_t w;
+  ap_config(&w);
+  esp_err_t ea = esp_wifi_set_config(WIFI_IF_AP, &w);
+  ESP_LOGI(TAG, "own network \"%s\" (password \"" AP_PASS "\"), http://192.168.4.1: %s", (char*)w.ap.ssid, esp_err_to_name(ea));
+  if(cfg.wifiSsid[0]) {
+    sta_config(&w, &cfg);
+    esp_wifi_set_config(WIFI_IF_STA, &w);
+  }
   err = esp_wifi_start();
   if(err != ESP_OK) {
     ESP_LOGE(TAG, "WiFi start: %s", esp_err_to_name(err));
     return false;
   }
   wifiInit = true;
-  // The C6 may start with the network settings it kept from before: give it ours again, now that it runs
+  // The C6 may start with network settings of its own: give it ours again, now that it runs
   vTaskDelay(pdMS_TO_TICKS(500));
+  ap_config(&w);
+  esp_wifi_set_config(WIFI_IF_AP, &w);
   wifi_apply();
   xTaskCreate(watch_task, "wifiwatch", 3072, NULL, 2, NULL);
   web_start();
   portENTER_CRITICAL(&mux);
   st.started = true;
   portEXIT_CRITICAL(&mux);
-  ESP_LOGI(TAG, "WiFi on, network \"%s\"", cfg.wifiSsid);
+  ESP_LOGI(TAG, "WiFi on");
   return true;
 }
 
@@ -245,12 +276,7 @@ static void udp_task(void* arg) {
 }
 
 void net_start(void) {
-  nav_settings_t cfg = settings_get();
-  if(!cfg.wifiSsid[0]) {
-    ESP_LOGI(TAG, "no boat network set: WiFi off");
-    return;
-  }
-  if(!wifi_begin()) return;
+  if(!wifi_begin()) return;  // always: at least the node's own network
   static bool tasks = false;
   if(!tasks) {
     xTaskCreate(tcp_task, "nmea_tcp", 6144, NULL, 4, NULL);
@@ -262,7 +288,7 @@ void net_start(void) {
 void net_restart(void) {
   nav_settings_t cfg = settings_get();
   if(!wifiInit) { net_start(); return; }
-  if(cfg.wifiSsid[0]) wifi_apply();
-  else esp_wifi_disconnect();
+  if(cfg.wifiSsid[0]) { esp_wifi_set_mode(WIFI_MODE_APSTA); wifi_apply(); }
+  else { esp_wifi_disconnect(); esp_wifi_set_mode(WIFI_MODE_AP); }
   generation++;
 }

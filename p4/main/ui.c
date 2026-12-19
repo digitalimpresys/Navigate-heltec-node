@@ -814,7 +814,11 @@ static void refresh(lv_timer_t* timer) {
   if(page == PAGE_SETUP && netInfo) {
     net_state_t ns = net_state();
     nav_settings_t cs = settings_get();
-    if(!cs.wifiSsid[0]) lv_label_set_text(netInfo, "WiFi spento: inserisca il nome della rete di bordo.");
+    char name[NAV_NAME_LEN];
+    settings_boat_name(name);
+    if(!cs.wifiSsid[0])
+      label_fmt(netInfo, "Rete del nodo: \"Navigate-%s\", password \"navigate\", pagina web http://192.168.4.1\n"
+                         "Rete di bordo: nessuna (inserisca il nome qui sopra)", name);
     else
     {
       char why[80] = "in collegamento...";
@@ -825,8 +829,8 @@ static void refresh(lv_timer_t* timer) {
                                                                                  : "non riesce";
         snprintf(why, sizeof(why), "%s (codice %d, tentativo %lu)", t, r, (unsigned long)ns.tries);
       }
-      label_fmt(netInfo, "WiFi: %s%s%s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
-                !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : why),
+      label_fmt(netInfo, "Rete del nodo: \"Navigate-%s\", password \"navigate\", http://192.168.4.1\nRete di bordo: %s%s%s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
+                name, !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : why),
                 ns.connected ? ns.ip : "", ns.connected ? "  -  pagina web: http://" : "", ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort, ns.tcpUp ? "collegato" : "non collegato",
                 (unsigned long)ns.tcpLines, (unsigned long)ns.aisMsgs, cs.udpPort, (unsigned long)ns.udpLines);
     }
