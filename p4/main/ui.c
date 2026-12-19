@@ -821,7 +821,7 @@ static void refresh(lv_timer_t* timer) {
       if(!ns.connected && ns.lastReason) {
         int r = ns.lastReason;
         const char* t = r == 201 ? "rete non trovata (nome sbagliato o troppo lontana)"
-                        : (r == 15 || r == 204 || r == 202 || r == 2 || r == 205) ? "password sbagliata o rifiutata"
+                        : (r == 15 || r == 204 || r == 202 || r == 2 || r == 205 || r == 210 || r == 211) ? "password sbagliata o rifiutata"
                                                                                  : "non riesce";
         snprintf(why, sizeof(why), "%s (codice %d, tentativo %lu)", t, r, (unsigned long)ns.tries);
       }
