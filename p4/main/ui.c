@@ -811,9 +811,9 @@ static void refresh(lv_timer_t* timer) {
     nav_settings_t cs = settings_get();
     if(!cs.wifiSsid[0]) lv_label_set_text(netInfo, "WiFi spento: inserisca il nome della rete di bordo.");
     else
-      label_fmt(netInfo, "WiFi: %s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
+      label_fmt(netInfo, "WiFi: %s%s%s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
                 !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : "in collegamento..."),
-                ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort, ns.tcpUp ? "collegato" : "non collegato",
+                ns.connected ? ns.ip : "", ns.connected ? "  -  pagina web: http://" : "", ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort, ns.tcpUp ? "collegato" : "non collegato",
                 (unsigned long)ns.tcpLines, (unsigned long)ns.aisMsgs, cs.udpPort, (unsigned long)ns.udpLines);
   }
   if(page == PAGE_CHAT) refresh_chat(n);

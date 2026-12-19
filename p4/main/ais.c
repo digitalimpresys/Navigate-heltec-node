@@ -8,10 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "esp_log.h"
 #include "nav.h"
 
-static const char* TAG = "ais";
 
 static uint8_t bits[128];   // payload as 6-bit values, up to 5 sentences
 static int nbits = 0;

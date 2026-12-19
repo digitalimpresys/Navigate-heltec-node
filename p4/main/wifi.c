@@ -108,6 +108,7 @@ static bool wifi_begin(void) {
     return false;
   }
   wifiInit = true;
+  web_start();
   portENTER_CRITICAL(&mux);
   st.started = true;
   portEXIT_CRITICAL(&mux);

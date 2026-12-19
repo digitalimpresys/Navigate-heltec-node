@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.7.0-p4"
+#define NAV_VERSION "0.7.1-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -162,6 +162,7 @@ typedef struct {
 void net_start(void);
 void net_restart(void);           // after the settings changed
 net_state_t net_state(void);
+void web_start(void);             // web.c: the page on the boat's network
 // ais.c
 void ais_feed(const char* sentence);
 // traffic.c, for AIS
