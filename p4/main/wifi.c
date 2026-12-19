@@ -117,8 +117,7 @@ static void watch_task(void* arg) {
         portENTER_CRITICAL(&mux);
         st.tries++;
         portEXIT_CRITICAL(&mux);
-        esp_wifi_disconnect();
-        esp_wifi_connect();
+        wifi_apply();  // network name and password again, then a new attempt
       }
     }
   }
@@ -135,6 +134,7 @@ static bool wifi_begin(void) {
     ESP_LOGE(TAG, "WiFi (ESP32-C6) did not start: %s", esp_err_to_name(err));
     return false;
   }
+  esp_wifi_set_storage(WIFI_STORAGE_RAM);  // the settings are ours (NVS + microSD), not the C6's
   esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, on_event, NULL);
@@ -151,6 +151,9 @@ static bool wifi_begin(void) {
     return false;
   }
   wifiInit = true;
+  // The C6 may start with the network settings it kept from before: give it ours again, now that it runs
+  vTaskDelay(pdMS_TO_TICKS(500));
+  wifi_apply();
   xTaskCreate(watch_task, "wifiwatch", 3072, NULL, 2, NULL);
   web_start();
   portENTER_CRITICAL(&mux);

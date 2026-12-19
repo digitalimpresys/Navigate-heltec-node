@@ -132,6 +132,7 @@ void settings_load(void) {
   len = sizeof(s.wifiPass); nvs_get_str(h, "pass", s.wifiPass, &len);
   len = sizeof(s.aisHost); nvs_get_str(h, "aishost", s.aisHost, &len);
   nvs_close(h);
+  ESP_LOGI("settings", "WiFi \"%s\", password of %d characters", s.wifiSsid, (int)strlen(s.wifiPass));
   portENTER_CRITICAL(&mux);
   cur = s;
   portEXIT_CRITICAL(&mux);
@@ -178,8 +179,9 @@ void settings_set(const nav_settings_t* s) {
   nvs_set_u8(h, "wtiles", s->webTiles);
   nvs_set_u8(h, "wsound", s->webSound);
   nvs_set_str(h, "lang", s->lang);
-  nvs_commit(h);
+  esp_err_t e = nvs_commit(h);
   nvs_close(h);
+  if(e != ESP_OK) ESP_LOGE("settings", "not saved in the flash: %s", esp_err_to_name(e));
   fromNvs = true;
   sd_write(s);
 }
