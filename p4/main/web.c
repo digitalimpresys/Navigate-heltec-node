@@ -429,10 +429,11 @@ static esp_err_t messages_post(httpd_req_t* req) {
   if(k == 0 || k >= MSG_TEXT_LEN) return send_text(req, "400 Bad Request", "{\"ok\":false}");
   uint32_t id = strtoul(to, NULL, 16);
   char peerName[NAV_NAME_LEN];
-  snprintf(peerName, sizeof(peerName), "%s", name);
+  strncpy(peerName, name, sizeof(peerName) - 1);
+  peerName[sizeof(peerName) - 1] = 0;
   static target_t t[MAX_TARGETS];
   int n = traffic_copy(t, MAX_TARGETS);
-  for(int i = 0; i < n; i++) if(t[i].id == id && !t[i].ais) snprintf(peerName, sizeof(peerName), "%s", t[i].name);
+  for(int i = 0; i < n; i++) if(t[i].id == id && !t[i].ais) memcpy(peerName, t[i].name, sizeof(peerName));
   chat_send(id, peerName, text);
   return send_text(req, "200 OK", "{\"ok\":true}");
 }
