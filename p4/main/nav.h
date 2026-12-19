@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.9.0-p4"
+#define NAV_VERSION "0.9.1-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -71,6 +71,8 @@ typedef struct {
   char wifiSsid[33], wifiPass[65];    // the boat's WiFi (station); empty = off
   char aisHost[40];                   // NMEA over TCP (AIS + GPS), e.g. the QK-A026+: "192.168.1.100"
   uint16_t aisPort;                   // 2000
+  char gpsHost[40];                   // NMEA over TCP from a second server (the router's GPS, e.g. "192.168.1.2"), "" = no
+  uint16_t gpsPort;
   uint16_t udpPort;                   // NMEA received over UDP (the router's NMEA forwarding), 0 = off
   uint8_t gpsSource;                  // 0 auto (Heltec, else network), 1 Heltec only, 2 network only
   float alarmCpaNm;                   // profile 4 (custom): passing distance...
@@ -207,8 +209,9 @@ typedef struct {
   char ip[16];
   uint8_t lastReason;             // why the last attempt failed (wifi_err_reason_t), 0 = none yet
   uint32_t tries;                 // connection attempts since the start
-  bool tcpUp;
-  uint32_t tcpLines, udpLines, aisMsgs;
+  bool tcpUp, gpsUp;
+  uint32_t tcpLines, udpLines, aisMsgs, gpsLines;
+  uint32_t netFixes;              // network RMC sentences with a fix
 } net_state_t;
 void net_start(void);
 void net_restart(void);           // after the settings changed
@@ -220,7 +223,7 @@ void ais_feed(const char* sentence);
 void traffic_ais_position(uint32_t mmsi, double lat, double lon, float cog, float sog);
 void traffic_ais_static(uint32_t mmsi, const char* name, uint8_t shipType);
 // nmea.c: from the network; used when the Heltec has no GPS fix (auto) or always (setting)
-void nmea_gps_net(const char* s);
+bool nmea_gps_net(const char* s);           // true = a sentence with a fix
 extern const float RADAR_RANGES[7];
 
 // chart.c

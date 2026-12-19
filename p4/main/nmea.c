@@ -54,11 +54,28 @@ static void gps_parse(const char* s, bool fromHeltec);
 void nmea_gps(const char* s) { gps_parse(s, true); }
 
 // Network GPS (AIS receiver, router): with "auto" only while the Heltec has had no fix for 5 s
-void nmea_gps_net(const char* s) {
+// Several network sources may send a position (the AIS receiver's own GPS, the router): one without a fix (RMC
+// "V", GGA quality 0) is ignored while another one has given a fix in the last 5 s.
+static int64_t netFixUs = 0;
+static bool net_has_fix(const char* s) {
+  char buf[128], *f[MAX_FIELDS];
+  int n = fields(s, buf, sizeof(buf), f);
+  if(n < 7 || strlen(f[0]) != 5) return false;
+  if(!strcmp(f[0] + 2, "RMC")) return f[2][0] == 'A';
+  if(!strcmp(f[0] + 2, "GGA")) return atoi(f[6]) > 0;
+  return false;
+}
+bool nmea_gps_net(const char* s) {
   uint8_t src = settings_get().gpsSource;
-  if(src == 1) return;
-  if(src == 0 && heltecFixUs && esp_timer_get_time() - heltecFixUs < 5000000) return;
+  if(!nmea_checksum_ok(s)) return false;
+  bool fix = net_has_fix(s);
+  int64_t now = esp_timer_get_time();
+  if(fix) netFixUs = now;
+  else if(netFixUs && now - netFixUs < 5000000) return false;
+  if(src == 1) return fix;
+  if(src == 0 && heltecFixUs && now - heltecFixUs < 5000000) return fix;
   gps_parse(s, false);
+  return fix;
 }
 
 static void gps_parse(const char* s, bool fromHeltec) {

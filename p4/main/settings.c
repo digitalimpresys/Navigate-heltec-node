@@ -27,6 +27,8 @@ static nav_settings_t cur = {
   .aisHost = "192.168.1.100",
   .aisPort = 2000,
   .udpPort = 10110,
+  .gpsHost = "",
+  .gpsPort = 10110,
   .gpsSource = 0,
   .alarmCpaNm = 0.1f,
   .alarmTcpaMin = 5,
@@ -52,6 +54,7 @@ static void sd_write(const nav_settings_t* c) {
           c->showAis, c->radarRange);
   fprintf(f, "ssid=%s\npass=%s\naishost=%s\naisport=%u\nudpport=%u\ngpssrc=%d\n", c->wifiSsid, c->wifiPass, c->aisHost,
           c->aisPort, c->udpPort, c->gpsSource);
+  fprintf(f, "gpshost=%s\ngpsport=%u\n", c->gpsHost, c->gpsPort);
   fprintf(f, "acpa=%d\natcpa=%d\nwtiles=%d\nwsound=%d\nlang=%s\n", (int)(c->alarmCpaNm * 100 + 0.5f), c->alarmTcpaMin, c->webTiles,
           c->webSound, c->lang);
   fclose(f);
@@ -89,6 +92,8 @@ void settings_restore_sd(void) {
     else if(!strcmp(line, "aishost")) str_set(c.aisHost, sizeof(c.aisHost), v);
     else if(!strcmp(line, "aisport")) c.aisPort = n;
     else if(!strcmp(line, "udpport")) c.udpPort = n;
+    else if(!strcmp(line, "gpshost")) str_set(c.gpsHost, sizeof(c.gpsHost), v);
+    else if(!strcmp(line, "gpsport")) c.gpsPort = n;
     else if(!strcmp(line, "gpssrc") && n <= 2) c.gpsSource = n;
     else if(!strcmp(line, "acpa") && n >= 2 && n <= 500) c.alarmCpaNm = n / 100.0f;
     else if(!strcmp(line, "atcpa") && n >= 1 && n <= 60) c.alarmTcpaMin = n;
@@ -128,6 +133,8 @@ void settings_load(void) {
   len = sizeof(s.lang); nvs_get_str(h, "lang", s.lang, &len);
   if(nvs_get_u16(h, "aisport", &w) == ESP_OK) s.aisPort = w;
   if(nvs_get_u16(h, "udpport", &w) == ESP_OK) s.udpPort = w;
+  if(nvs_get_u16(h, "gpsport", &w) == ESP_OK) s.gpsPort = w;
+  len = sizeof(s.gpsHost); nvs_get_str(h, "gpshost", s.gpsHost, &len);
   len = sizeof(s.wifiSsid); nvs_get_str(h, "ssid", s.wifiSsid, &len);
   len = sizeof(s.wifiPass); nvs_get_str(h, "pass", s.wifiPass, &len);
   len = sizeof(s.aisHost); nvs_get_str(h, "aishost", s.aisHost, &len);
@@ -152,7 +159,7 @@ void settings_set(const nav_settings_t* s) {
   portENTER_CRITICAL(&mux);
   cur = *s;
   cur.name[NAV_NAME_LEN - 1] = '\0';
-  cur.wifiSsid[sizeof(cur.wifiSsid) - 1] = cur.wifiPass[sizeof(cur.wifiPass) - 1] = cur.aisHost[sizeof(cur.aisHost) - 1] = '\0';
+  cur.wifiSsid[sizeof(cur.wifiSsid) - 1] = cur.wifiPass[sizeof(cur.wifiPass) - 1] = cur.aisHost[sizeof(cur.aisHost) - 1] = cur.gpsHost[sizeof(cur.gpsHost) - 1] = '\0';
   if(strcmp(cur.lang, "en")) strcpy(cur.lang, "it");
   portEXIT_CRITICAL(&mux);
   nvs_handle_t h;
@@ -171,6 +178,8 @@ void settings_set(const nav_settings_t* s) {
   nvs_set_u8(h, "gpssrc", s->gpsSource);
   nvs_set_u16(h, "aisport", s->aisPort);
   nvs_set_u16(h, "udpport", s->udpPort);
+  nvs_set_u16(h, "gpsport", s->gpsPort);
+  nvs_set_str(h, "gpshost", s->gpsHost);
   nvs_set_str(h, "ssid", s->wifiSsid);
   nvs_set_str(h, "pass", s->wifiPass);
   nvs_set_str(h, "aishost", s->aisHost);

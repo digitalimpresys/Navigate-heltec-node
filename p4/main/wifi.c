@@ -5,9 +5,11 @@
 // Nothing starts until a network name is set in Options.
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -29,12 +31,27 @@ net_state_t net_state(void) {
   return s;
 }
 
-static void dispatch(char* line, bool tcp) {
+// src: 0 the AIS server (TCP), 1 the GPS server (TCP), 2 UDP
+static void dispatch(char* line, int src) {
   size_t n = strlen(line);
   while(n && (line[n - 1] == '\r' || line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = '\0';
+  // anything before the sentence (a tag block "\s:...*hh\", stray bytes) is skipped
+  char* start = line;
+  for(size_t i = 0; i < n; i++) if((line[i] == '$' || line[i] == '!') && i + 6 < n) { start = line + i; break; }
+  line = start;
+  n = strlen(line);
   if(n < 6) return;
+  static uint32_t samples[3];
+  static int64_t sampleUs[3];
+  int64_t now = esp_timer_get_time();
+  // a few lines in the log, to see what arrives: the first ones, then one a minute
+  if(samples[src] < 4 || now - sampleUs[src] > 60000000) {
+    samples[src]++;
+    sampleUs[src] = now;
+    ESP_LOGI(TAG, "%s: %.90s", src == 0 ? "AIS server" : (src == 1 ? "GPS server" : "UDP"), line);
+  }
   portENTER_CRITICAL(&mux);
-  if(tcp) st.tcpLines++; else st.udpLines++;
+  if(src == 0) st.tcpLines++; else if(src == 1) st.gpsLines++; else st.udpLines++;
   portEXIT_CRITICAL(&mux);
   if(line[0] == '!') {
     ais_feed(line);
@@ -42,7 +59,11 @@ static void dispatch(char* line, bool tcp) {
     st.aisMsgs++;
     portEXIT_CRITICAL(&mux);
   } else if(line[0] == '$' && (!strncmp(line + 3, "RMC", 3) || !strncmp(line + 3, "GGA", 3))) {
-    nmea_gps_net(line);
+    if(nmea_gps_net(line) && !strncmp(line + 3, "RMC", 3)) {
+      portENTER_CRITICAL(&mux);
+      st.netFixes++;
+      portEXIT_CRITICAL(&mux);
+    }
   }
 }
 
@@ -196,36 +217,44 @@ static bool wifi_begin(void) {
 
 // ---------- TCP client (AIS receiver) ----------
 
+// arg 0: the AIS receiver (aisHost:aisPort); arg 1: the GPS server (gpsHost:gpsPort, e.g. the router)
 static void tcp_task(void* arg) {
-  static char buf[1024], line[200];
+  int which = (int)(intptr_t)arg;
+  char* buf = malloc(1024);
+  char line[200];
   size_t len = 0;
   for(;;) {
     nav_settings_t cfg = settings_get();
     net_state_t s = net_state();
-    if(!s.connected || !cfg.aisHost[0] || !cfg.aisPort) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+    const char* host = which ? cfg.gpsHost : cfg.aisHost;
+    uint16_t portN = which ? cfg.gpsPort : cfg.aisPort;
+    if(!s.connected || !host[0] || !portN) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     uint32_t gen = generation;
     struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *res = NULL;
-    char port[8];
-    snprintf(port, sizeof(port), "%u", cfg.aisPort);
-    if(getaddrinfo(cfg.aisHost, port, &hints, &res) != 0 || !res) { vTaskDelay(pdMS_TO_TICKS(5000)); continue; }
+    char port[8], h[40];
+    snprintf(port, sizeof(port), "%u", portN);
+    snprintf(h, sizeof(h), "%s", host);
+    if(getaddrinfo(h, port, &hints, &res) != 0 || !res) { vTaskDelay(pdMS_TO_TICKS(5000)); continue; }
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     struct timeval tv = {.tv_sec = 5};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     if(connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
-      ESP_LOGW(TAG, "no NMEA server at %s:%u", cfg.aisHost, cfg.aisPort);
+      ESP_LOGW(TAG, "no NMEA server at %s:%s (errno %d)", h, port, errno);
       close(sock);
       freeaddrinfo(res);
       vTaskDelay(pdMS_TO_TICKS(5000));
       continue;
     }
     freeaddrinfo(res);
-    ESP_LOGI(TAG, "NMEA server %s:%u connected", cfg.aisHost, cfg.aisPort);
-    portENTER_CRITICAL(&mux); st.tcpUp = true; portEXIT_CRITICAL(&mux);
+    ESP_LOGI(TAG, "NMEA server %s:%s connected (%s)", h, port, which ? "GPS" : "AIS");
+    portENTER_CRITICAL(&mux);
+    if(which) st.gpsUp = true; else st.tcpUp = true;
+    portEXIT_CRITICAL(&mux);
     len = 0;
     int quiet = 0;
     while(gen == generation) {
-      int n = recv(sock, buf, sizeof(buf), 0);
+      int n = recv(sock, buf, 1024, 0);
       if(n == 0) break;
       if(n < 0) {
         if(errno == EAGAIN || errno == EWOULDBLOCK) { if(++quiet >= 6) break; continue; }  // 30 s silent: reconnect
@@ -233,13 +262,16 @@ static void tcp_task(void* arg) {
       }
       quiet = 0;
       for(int i = 0; i < n; i++) {
-        if(buf[i] == '\n') { line[len] = '\0'; dispatch(line, true); len = 0; }
+        // a line ends with \n or \r (some devices send only one of them)
+        if(buf[i] == '\n' || buf[i] == '\r') { if(len) { line[len] = '\0'; dispatch(line, which); } len = 0; }
         else if(len < sizeof(line) - 1) line[len++] = buf[i];
       }
     }
     close(sock);
-    portENTER_CRITICAL(&mux); st.tcpUp = false; portEXIT_CRITICAL(&mux);
-    ESP_LOGW(TAG, "NMEA server closed");
+    portENTER_CRITICAL(&mux);
+    if(which) st.gpsUp = false; else st.tcpUp = false;
+    portEXIT_CRITICAL(&mux);
+    ESP_LOGW(TAG, "NMEA server %s closed", h);
     vTaskDelay(pdMS_TO_TICKS(2000));
   }
 }
@@ -269,7 +301,7 @@ static void udp_task(void* arg) {
       if(n <= 0) continue;
       buf[n] = '\0';
       char* save = NULL;
-      for(char* l = strtok_r(buf, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) dispatch(l, false);
+      for(char* l = strtok_r(buf, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) dispatch(l, 2);
     }
     close(sock);
   }
@@ -279,7 +311,8 @@ void net_start(void) {
   if(!wifi_begin()) return;  // always: at least the node's own network
   static bool tasks = false;
   if(!tasks) {
-    xTaskCreate(tcp_task, "nmea_tcp", 6144, NULL, 4, NULL);
+    xTaskCreate(tcp_task, "nmea_ais", 6144, (void*)0, 4, NULL);
+    xTaskCreate(tcp_task, "nmea_gps", 6144, (void*)1, 4, NULL);
     xTaskCreate(udp_task, "nmea_udp", 6144, NULL, 4, NULL);
     tasks = true;
   }

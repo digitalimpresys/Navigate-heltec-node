@@ -404,7 +404,7 @@ static void refresh_chat(int nTargets) {
 
 // ---------- settings ----------
 
-enum { F_NAME, F_SSID, F_PASS, F_AISHOST, F_AISPORT, F_UDPPORT };
+enum { F_NAME, F_SSID, F_PASS, F_AISHOST, F_AISPORT, F_UDPPORT, F_GPSHOST, F_GPSPORT };
 static lv_obj_t* netInfo;
 
 static void field_save(lv_obj_t* ta, int f) {
@@ -418,6 +418,8 @@ static void field_save(lv_obj_t* ta, int f) {
     case F_AISHOST: if(!strcmp(s.aisHost, t)) return; strncpy(s.aisHost, t, sizeof(s.aisHost) - 1); break;
     case F_AISPORT: if(s.aisPort == (uint16_t)atoi(t)) return; s.aisPort = (uint16_t)atoi(t); break;
     case F_UDPPORT: if(s.udpPort == (uint16_t)atoi(t)) return; s.udpPort = (uint16_t)atoi(t); break;
+    case F_GPSHOST: if(!strcmp(s.gpsHost, t)) return; strncpy(s.gpsHost, t, sizeof(s.gpsHost) - 1); break;
+    case F_GPSPORT: if(s.gpsPort == (uint16_t)atoi(t)) return; s.gpsPort = (uint16_t)atoi(t); break;
   }
   settings_set(&s);
   if(net) net_restart();
@@ -429,7 +431,7 @@ static void field_event(lv_event_t* e) {
   lv_obj_t* ta = lv_event_get_target(e);
   int f = (int)(intptr_t)lv_event_get_user_data(e);
   if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
-    kb_open(ta, (f == F_AISPORT || f == F_UDPPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+    kb_open(ta, (f == F_AISPORT || f == F_UDPPORT || f == F_GPSPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
   } else if(code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
     field_save(ta, f);
     kb_close();
@@ -592,6 +594,11 @@ static void build_setup(lv_obj_t* parent) {
   char num[8];
   snprintf(num, sizeof(num), "%u", s.aisPort);
   field(r, F_AISPORT, num, "2000", false);
+  r = setup_row(col, "GPS del router (TCP)");
+  field(r, F_GPSHOST, s.gpsHost, "es. 192.168.1.2 (vuoto = no)", false);
+  r = setup_row(col, "Porta GPS");
+  snprintf(num, sizeof(num), "%u", s.gpsPort);
+  field(r, F_GPSPORT, num, "10110", false);
   r = setup_row(col, "NMEA dal router (UDP)");
   snprintf(num, sizeof(num), "%u", s.udpPort);
   field(r, F_UDPPORT, num, "10110 (0 = no)", false);
@@ -861,10 +868,21 @@ static void refresh(lv_timer_t* timer) {
                                                                                  : "non riesce";
         snprintf(why, sizeof(why), "%s (codice %d, tentativo %lu)", t, r, (unsigned long)ns.tries);
       }
-      label_fmt(netInfo, "Rete del nodo: \"Navigate-%s\", password \"navigate\", http://192.168.4.1\nRete di bordo: %s%s%s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
-                name, !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : why),
-                ns.connected ? ns.ip : "", ns.connected ? "  -  pagina web: http://" : "", ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort, ns.tcpUp ? "collegato" : "non collegato",
-                (unsigned long)ns.tcpLines, (unsigned long)ns.aisMsgs, cs.udpPort, (unsigned long)ns.udpLines);
+      static target_t tg[MAX_TARGETS];
+      int nt = traffic_copy(tg, MAX_TARGETS), ships = 0;
+      for(int i = 0; i < nt; i++) if(tg[i].ais) ships++;
+      nav_state_t gs = nav_snapshot();
+      char gpsLine[120] = "";
+      if(cs.gpsHost[0])
+        snprintf(gpsLine, sizeof(gpsLine), "\nGPS %s:%u: %s, %lu righe", cs.gpsHost, cs.gpsPort, ns.gpsUp ? "collegato" : "non collegato",
+                 (unsigned long)ns.gpsLines);
+      label_fmt(netInfo,
+                "Rete del nodo: \"Navigate-%s\", password \"navigate\", http://192.168.4.1\nRete di bordo: %s%s%s%s\n"
+                "AIS %s:%u: %s, %lu righe, %lu messaggi AIS, %d navi%s\nUDP %u: %lu righe\nPosizioni GPS valide dalla rete: %lu%s",
+                name, !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : why), ns.connected ? ns.ip : "",
+                ns.connected ? "  -  pagina web: http://" : "", ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort,
+                ns.tcpUp ? "collegato" : "non collegato", (unsigned long)ns.tcpLines, (unsigned long)ns.aisMsgs, ships, gpsLine, cs.udpPort,
+                (unsigned long)ns.udpLines, (unsigned long)ns.netFixes, gs.gpsFix ? "  -  fix: SI" : "  -  fix: no");
     }
   }
   if(page == PAGE_CHAT) refresh_chat(n);
