@@ -521,7 +521,12 @@ static void build_setup(lv_obj_t* parent) {
 
   r = setup_row(col, "Allarme collisione");
   lv_obj_t* d = lv_dropdown_create(r);
-  lv_dropdown_set_options(d, "Porto: 0,05 nm, 2 min\nCosta: 0,1 nm, 5 min\nMare aperto: 0,5 nm, 10 min\nNotte: 1 nm, 20 min");
+  {
+    char opts[200];
+    snprintf(opts, sizeof(opts), "Porto: 0,05 nm, 2 min\nCosta: 0,1 nm, 5 min\nMare aperto: 0,5 nm, 10 min\nNotte: 1 nm, 20 min\n"
+             "Personalizzato: %.2f nm, %d min", s.alarmCpaNm, s.alarmTcpaMin);
+    lv_dropdown_set_options(d, opts);
+  }
   lv_dropdown_set_selected(d, s.alarmProfile);
   style_dropdown(d);
   lv_obj_add_event_cb(d, profile_event, LV_EVENT_VALUE_CHANGED, NULL);

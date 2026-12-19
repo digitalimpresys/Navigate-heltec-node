@@ -163,6 +163,8 @@ void traffic_tx_result(bool ok) {
 }
 
 uint32_t traffic_tx_count(void) { return txCount; }
+static uint32_t relayCount = 0;
+uint32_t traffic_relay_count(void) { return relayCount; }
 
 static void send_bytes(const uint8_t* b, size_t len) {
   char line[4 + 2 * 128 + 2];
@@ -448,6 +450,45 @@ void chat_mark_all_read(void) {
   xSemaphoreGive(lock);
 }
 
+// Boats that never sound the alarm, chosen in the web app (until power-off, as on the Heltec)
+#define QUIET_MAX 16
+static uint32_t quietIds[QUIET_MAX];
+static int quietN = 0;
+static bool is_quiet(uint32_t id) {
+  for(int i = 0; i < quietN; i++) if(quietIds[i] == id) return true;
+  return false;
+}
+void traffic_set_quiet(uint32_t id, bool on) {
+  if(!lock || !id) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  if(on && !is_quiet(id) && quietN < QUIET_MAX) quietIds[quietN++] = id;
+  if(!on) for(int i = 0; i < quietN; i++) if(quietIds[i] == id) { quietIds[i] = quietIds[--quietN]; break; }
+  xSemaphoreGive(lock);
+}
+int traffic_quiet_list(uint32_t* out, int max) {
+  int n = 0;
+  if(!lock) return 0;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  for(int i = 0; i < quietN && n < max; i++) out[n++] = quietIds[i];
+  xSemaphoreGive(lock);
+  return n;
+}
+
+void chat_mark_read(uint32_t peer, bool all) {
+  if(!lock) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  for(int i = 0; i < nChats; i++) {
+    chat_msg_t* m = &chats[i];
+    if(m->mine || !m->unread || m->toAll != all || (!all && m->peer != peer)) continue;
+    m->unread = false;
+    chatChanges++;
+    if(m->toAll) continue;
+    msg_control(MSG_KIND_READ, m->peer, m->number, 100000);
+    msg_control(MSG_KIND_READ, m->peer, m->number, 4000000);
+  }
+  xSemaphoreGive(lock);
+}
+
 // Distance, bearing, CPA and TCPA, as updateTarget() on the Heltec
 static void update_target(slot_t* sl, const nav_state_t* s, float ownHdg, const nav_settings_t* cfg) {
   target_t* t = &sl->t;
@@ -477,8 +518,8 @@ static void update_target(slot_t* sl, const nav_state_t* s, float ownHdg, const 
   t->cpaValid = true;
   t->tcpaS = tcpa;
   t->cpaNm = hypot(rx + vx * tcpa, ry + vy * tcpa) / 1852.0;
-  t->alarm = (cfg->alarmRangeNm == 0 || t->distNm <= cfg->alarmRangeNm) && t->cpaNm <= ALARM_CPA_NM[cfg->alarmProfile] &&
-             t->tcpaS <= ALARM_TCPA_MIN[cfg->alarmProfile] * 60.0;
+  t->alarm = !is_quiet(t->id) && (cfg->alarmRangeNm == 0 || t->distNm <= cfg->alarmRangeNm) && t->cpaNm <= settings_alarm_cpa(cfg) &&
+             t->tcpaS <= settings_alarm_tcpa_min(cfg) * 60.0;
 }
 
 static void traffic_task(void* arg) {
@@ -512,7 +553,7 @@ static void traffic_task(void* arg) {
     }
     xSemaphoreGive(lock);
 
-    if(haveRelay) { send_packet(&out); continue; }
+    if(haveRelay) { send_packet(&out); relayCount++; continue; }
     if(haveMsg) { send_bytes(mbuf, mlen); continue; }
     if(!s.modemReady || txBusy || now < nextOwnTx) continue;
     if(!cfg.share || !s.gpsFix) { nextOwnTx = now + 2000000; continue; }
@@ -558,6 +599,13 @@ void traffic_mute_alarms(void) {
   for(int i = 0; i < MAX_TARGETS; i++) {
     if(slots[i].used && slots[i].t.alarm) { slots[i].mutedUntil = until; slots[i].t.muted = true; }
   }
+  xSemaphoreGive(lock);
+}
+
+void traffic_unmute_all(void) {
+  if(!lock) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  for(int i = 0; i < MAX_TARGETS; i++) { slots[i].mutedUntil = 0; slots[i].t.muted = false; }
   xSemaphoreGive(lock);
 }
 

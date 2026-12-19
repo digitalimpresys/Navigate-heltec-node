@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.7.2-p4"
+#define NAV_VERSION "0.8.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -73,7 +73,14 @@ typedef struct {
   uint16_t aisPort;                   // 2000
   uint16_t udpPort;                   // NMEA received over UDP (the router's NMEA forwarding), 0 = off
   uint8_t gpsSource;                  // 0 auto (Heltec, else network), 1 Heltec only, 2 network only
+  float alarmCpaNm;                   // profile 4 (custom): passing distance...
+  uint8_t alarmTcpaMin;               // ...and warning time
+  uint8_t webTiles;                   // web app chart: 0 OpenStreetMap online, 1 the microSD, 2 none
+  bool webSound;                      // web app: alarm sound on the phone
+  char lang[3];                       // web app language: "it" or "en"
 } nav_settings_t;
+float settings_alarm_cpa(const nav_settings_t* s);     // of the chosen profile, custom included
+float settings_alarm_tcpa_min(const nav_settings_t* s);
 void settings_load(void);
 void settings_restore_sd(void);             // after the microSD: settings from the card if the flash was erased
 nav_settings_t settings_get(void);
@@ -103,6 +110,10 @@ void traffic_rx(const char* hex, int rssi);      // an RX line from the modem
 void traffic_tx_result(bool ok);                 // TXOK / TXERR / BUSY / DUTY from the modem
 int traffic_copy(target_t* out, int max);        // the current targets, worst alarm first
 void traffic_mute_alarms(void);                  // silence the alarms of the boats now alarming, 10 minutes
+void traffic_unmute_all(void);
+void traffic_set_quiet(uint32_t id, bool on);    // a boat that never sounds the alarm (until power-off), as on the Heltec
+int traffic_quiet_list(uint32_t* out, int max);
+uint32_t traffic_relay_count(void);
 uint32_t traffic_tx_count(void);
 float nav_heading(void);                         // compass heading if fresh, else the last GPS course
 
@@ -123,6 +134,7 @@ int chat_copy(chat_msg_t* out, int max);                             // oldest f
 uint32_t chat_stamp(void);                                           // changes when the list changes
 int chat_unread(void);
 void chat_mark_all_read(void);                                       // tells the senders "read"
+void chat_mark_read(uint32_t peer, bool all);                        // one conversation (all = the messages to everybody)
 
 // tiles.c: chart tiles from the microSD, decoded by the hardware JPEG decoder and kept in PSRAM
 void tiles_new_frame(void);
@@ -134,7 +146,7 @@ const void* tiles_get(int z, int x, int y);   // an image source (decoded tile o
 typedef struct { double lat, lon; } route_pt_t;
 typedef struct { route_pt_t p[ROUTE_MAX]; int n; int active; } route_t;   // active: waypoint steered to, -1 = none
 typedef struct { float lat, lon; } track_pt_t;
-typedef struct { track_pt_t* p; int n, head; } track_t;                   // ring buffer, head = next free
+typedef struct { track_pt_t* p; int n, head; uint32_t id, total; } track_t; // ring buffer, head = next free; total = points since the start (web app)
 typedef struct { bool active; double lat, lon; int64_t us; } mob_t;
 extern route_t g_route;
 extern track_t g_track;

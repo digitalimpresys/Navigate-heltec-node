@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - "p4/**"
+      - "web/**"
       - ".github/workflows/p4.yml"
 
 permissions:
@@ -17,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Pagina web (la stessa del nodo Heltec)
+        run: python3 p4/tools/embed_web.py
 
       - name: Compila
         uses: espressif/esp-idf-ci-action@v1

@@ -112,6 +112,8 @@ void route_stop(void) {
 void track_clear(void) {
   g_track.n = 0;
   g_track.head = 0;
+  g_track.total = 0;
+  g_track.id++;
   nav_state_t s = nav_snapshot();
   if(s.sdOk) remove(TRACK_FILE);
 }
@@ -146,6 +148,7 @@ void route_tick(void) {
     g_track.p[g_track.head].lon = (float)s.lon;
     g_track.head = (g_track.head + 1) % TRACK_MAX;
     if(g_track.n < TRACK_MAX) g_track.n++;
+    g_track.total++;
     lastTrackUs = now;
     if(s.sdOk) {
       FILE* f = fopen(TRACK_FILE, "a");
@@ -168,6 +171,7 @@ void route_tick(void) {
 
 void route_init(void) {
   g_route.active = -1;
+  g_track.id = (uint32_t)(esp_timer_get_time() & 0xFFFF) + 1;  // a new id after each start: the web app reloads the track
   g_track.p = heap_caps_calloc(TRACK_MAX, sizeof(track_pt_t), MALLOC_CAP_SPIRAM);
   route_load();
   // The track of the last hours from the card, so that it survives a restart
@@ -182,6 +186,7 @@ void route_init(void) {
         g_track.p[g_track.head].lon = (float)lo;
         g_track.head = (g_track.head + 1) % TRACK_MAX;
         if(g_track.n < TRACK_MAX) g_track.n++;
+        g_track.total++;
       }
     }
     fclose(f);

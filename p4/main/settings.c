@@ -28,6 +28,11 @@ static nav_settings_t cur = {
   .aisPort = 2000,
   .udpPort = 10110,
   .gpsSource = 0,
+  .alarmCpaNm = 0.1f,
+  .alarmTcpaMin = 5,
+  .webTiles = 1,
+  .webSound = true,
+  .lang = "it",
 };
 const float RADAR_RANGES[7] = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -47,6 +52,8 @@ static void sd_write(const nav_settings_t* c) {
           c->showAis, c->radarRange);
   fprintf(f, "ssid=%s\npass=%s\naishost=%s\naisport=%u\nudpport=%u\ngpssrc=%d\n", c->wifiSsid, c->wifiPass, c->aisHost,
           c->aisPort, c->udpPort, c->gpsSource);
+  fprintf(f, "acpa=%d\natcpa=%d\nwtiles=%d\nwsound=%d\nlang=%s\n", (int)(c->alarmCpaNm * 100 + 0.5f), c->alarmTcpaMin, c->webTiles,
+          c->webSound, c->lang);
   fclose(f);
 }
 
@@ -69,7 +76,7 @@ void settings_restore_sd(void) {
     if(!strcmp(line, "name")) str_set(c.name, sizeof(c.name), v);
     else if(!strcmp(line, "share")) c.share = n;
     else if(!strcmp(line, "rot") && n <= 2) c.rotation = n;
-    else if(!strcmp(line, "aprof") && n <= 3) c.alarmProfile = n;
+    else if(!strcmp(line, "aprof") && n <= 4) c.alarmProfile = n;
     else if(!strcmp(line, "range")) c.alarmRangeNm = n;
     else if(!strcmp(line, "zoom") && n >= 3 && n <= 18) c.zoom = n;
     else if(!strcmp(line, "bright") && n >= 10 && n <= 100) c.brightness = n;
@@ -83,6 +90,11 @@ void settings_restore_sd(void) {
     else if(!strcmp(line, "aisport")) c.aisPort = n;
     else if(!strcmp(line, "udpport")) c.udpPort = n;
     else if(!strcmp(line, "gpssrc") && n <= 2) c.gpsSource = n;
+    else if(!strcmp(line, "acpa") && n >= 2 && n <= 500) c.alarmCpaNm = n / 100.0f;
+    else if(!strcmp(line, "atcpa") && n >= 1 && n <= 60) c.alarmTcpaMin = n;
+    else if(!strcmp(line, "wtiles") && n <= 2) c.webTiles = n;
+    else if(!strcmp(line, "wsound")) c.webSound = n;
+    else if(!strcmp(line, "lang")) str_set(c.lang, sizeof(c.lang), v);
   }
   fclose(f);
   settings_set(&c);  // back into the flash too
@@ -99,7 +111,7 @@ void settings_load(void) {
   uint8_t v;
   if(nvs_get_u8(h, "share", &v) == ESP_OK) s.share = v != 0;
   if(nvs_get_u8(h, "rot", &v) == ESP_OK && v <= 2) s.rotation = v;
-  if(nvs_get_u8(h, "aprof", &v) == ESP_OK && v <= 3) s.alarmProfile = v;
+  if(nvs_get_u8(h, "aprof", &v) == ESP_OK && v <= 4) s.alarmProfile = v;
   if(nvs_get_u8(h, "range", &v) == ESP_OK && (v == 0 || v == 3 || v == 6 || v == 12)) s.alarmRangeNm = v;
   if(nvs_get_u8(h, "zoom", &v) == ESP_OK && v >= 3 && v <= 18) s.zoom = v;
   if(nvs_get_u8(h, "bright", &v) == ESP_OK && v >= 10 && v <= 100) s.brightness = v;
@@ -108,7 +120,12 @@ void settings_load(void) {
   if(nvs_get_u8(h, "sais", &v) == ESP_OK) s.showAis = v;
   if(nvs_get_u8(h, "rrange", &v) == ESP_OK && v < 7) s.radarRange = v;
   if(nvs_get_u8(h, "gpssrc", &v) == ESP_OK && v <= 2) s.gpsSource = v;
+  if(nvs_get_u8(h, "atcpa", &v) == ESP_OK && v >= 1 && v <= 60) s.alarmTcpaMin = v;
+  if(nvs_get_u8(h, "wtiles", &v) == ESP_OK && v <= 2) s.webTiles = v;
+  if(nvs_get_u8(h, "wsound", &v) == ESP_OK) s.webSound = v;
   uint16_t w;
+  if(nvs_get_u16(h, "acpa", &w) == ESP_OK && w >= 2 && w <= 500) s.alarmCpaNm = w / 100.0f;
+  len = sizeof(s.lang); nvs_get_str(h, "lang", s.lang, &len);
   if(nvs_get_u16(h, "aisport", &w) == ESP_OK) s.aisPort = w;
   if(nvs_get_u16(h, "udpport", &w) == ESP_OK) s.udpPort = w;
   len = sizeof(s.wifiSsid); nvs_get_str(h, "ssid", s.wifiSsid, &len);
@@ -119,6 +136,9 @@ void settings_load(void) {
   cur = s;
   portEXIT_CRITICAL(&mux);
 }
+
+float settings_alarm_cpa(const nav_settings_t* s) { return s->alarmProfile < 4 ? ALARM_CPA_NM[s->alarmProfile] : s->alarmCpaNm; }
+float settings_alarm_tcpa_min(const nav_settings_t* s) { return s->alarmProfile < 4 ? ALARM_TCPA_MIN[s->alarmProfile] : s->alarmTcpaMin; }
 
 nav_settings_t settings_get(void) {
   portENTER_CRITICAL(&mux);
@@ -132,6 +152,7 @@ void settings_set(const nav_settings_t* s) {
   cur = *s;
   cur.name[NAV_NAME_LEN - 1] = '\0';
   cur.wifiSsid[sizeof(cur.wifiSsid) - 1] = cur.wifiPass[sizeof(cur.wifiPass) - 1] = cur.aisHost[sizeof(cur.aisHost) - 1] = '\0';
+  if(strcmp(cur.lang, "en")) strcpy(cur.lang, "it");
   portEXIT_CRITICAL(&mux);
   nvs_handle_t h;
   if(nvs_open("nav", NVS_READWRITE, &h) != ESP_OK) return;
@@ -152,6 +173,11 @@ void settings_set(const nav_settings_t* s) {
   nvs_set_str(h, "ssid", s->wifiSsid);
   nvs_set_str(h, "pass", s->wifiPass);
   nvs_set_str(h, "aishost", s->aisHost);
+  nvs_set_u8(h, "atcpa", s->alarmTcpaMin);
+  nvs_set_u16(h, "acpa", (uint16_t)(s->alarmCpaNm * 100 + 0.5f));
+  nvs_set_u8(h, "wtiles", s->webTiles);
+  nvs_set_u8(h, "wsound", s->webSound);
+  nvs_set_str(h, "lang", s->lang);
   nvs_commit(h);
   nvs_close(h);
   fromNvs = true;
