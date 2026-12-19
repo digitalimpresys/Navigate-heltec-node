@@ -50,19 +50,39 @@ static double coord(const char* v, const char* hemi) {
 static int64_t heltecFixUs = 0;
 
 static void gps_parse(const char* s, bool fromHeltec);
+static int64_t netFixUs = 0;
 
 void nmea_gps(const char* s) { gps_parse(s, true); }
 
 // Network GPS (AIS receiver, router): with "auto" only while the Heltec has had no fix for 5 s
-void nmea_gps_net(const char* s) {
-  uint8_t src = settings_get().gpsSource;
-  if(src == 1) return;
-  if(src == 0 && heltecFixUs && esp_timer_get_time() - heltecFixUs < 5000000) return;
+// Several network sources may send a position (the AIS receiver's own GPS, the router): one without a fix (RMC
+// "V", GGA quality 0) is ignored while another one has given a fix in the last 5 s.
+static bool net_has_fix(const char* s) {
+  char buf[128], *f[MAX_FIELDS];
+  int n = fields(s, buf, sizeof(buf), f);
+  if(n < 7 || strlen(f[0]) != 5) return false;
+  if(!strcmp(f[0] + 2, "RMC")) return f[2][0] == 'A';
+  if(!strcmp(f[0] + 2, "GGA")) return atoi(f[6]) > 0;
+  return false;
+}
+// With the network GPS ticked it comes first; the Heltec's GPS is used when the network has given no fix for 5 s.
+bool nmea_gps_net(const char* s) {
+  if(!settings_get().useNetGps || !nmea_checksum_ok(s)) return false;
+  bool fix = net_has_fix(s);
+  int64_t now = esp_timer_get_time();
+  if(fix) netFixUs = now;
+  else if(netFixUs && now - netFixUs < 5000000) return false;  // another network source has the fix
+  else if(heltecFixUs && now - heltecFixUs < 5000000) return false;  // no network fix: the Heltec's stays
   gps_parse(s, false);
+  return fix;
 }
 
 static void gps_parse(const char* s, bool fromHeltec) {
-  if(fromHeltec && settings_get().gpsSource == 2) return;
+  if(fromHeltec) {
+    nav_settings_t c = settings_get();
+    if(!c.useHeltec) return;
+    if(c.useNetGps && netFixUs && esp_timer_get_time() - netFixUs < 5000000) return;  // the network's fix comes first
+  }
   if(!nmea_checksum_ok(s)) return;
   char buf[128], *f[MAX_FIELDS];
   int n = fields(s, buf, sizeof(buf), f);
@@ -102,6 +122,10 @@ static void gps_parse(const char* s, bool fromHeltec) {
 }
 
 void nmea_imu(const char* s) {
+  if(!settings_get().useCompass) {
+    NAV_LOCK(); g_nav.hdgValid = false; NAV_UNLOCK();
+    return;
+  }
   if(!nmea_checksum_ok(s)) return;
   char buf[128], *f[MAX_FIELDS];
   int n = fields(s, buf, sizeof(buf), f);
