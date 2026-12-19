@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.8.4-p4"
+#define NAV_VERSION "0.9.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -140,28 +140,64 @@ void chat_mark_read(uint32_t peer, bool all);                        // one conv
 void tiles_new_frame(void);
 const void* tiles_get(int z, int x, int y);   // an image source (decoded tile or "S:" file path), NULL if none
 
-// route.c: route, track, man overboard (used only from the LVGL task)
-#define ROUTE_MAX 60
+// route.c: track, man overboard (used only from the LVGL task)
 #define TRACK_MAX 4000
-typedef struct { double lat, lon; } route_pt_t;
-typedef struct { route_pt_t p[ROUTE_MAX]; int n; int active; } route_t;   // active: waypoint steered to, -1 = none
 typedef struct { float lat, lon; } track_pt_t;
 typedef struct { track_pt_t* p; int n, head; uint32_t id, total; } track_t; // ring buffer, head = next free; total = points since the start (web app)
 typedef struct { bool active; double lat, lon; int64_t us; } mob_t;
-extern route_t g_route;
 extern track_t g_track;
 extern mob_t g_mob;
 void route_init(void);
 void route_tick(void);
-void route_save(void);
-void route_insert(int at, double lat, double lon);
-void route_delete(int i);
-void route_clear(void);
-void route_start(void);
-void route_stop(void);
 void track_clear(void);
 void mob_set(void);
 void mob_clear(void);
+
+// plan.c: waypoints and routes, shared with the web app (/sdcard/navigate/userdata.json). Lock around reads.
+#define WP_MAX 100
+#define RT_MAX 20
+#define RT_WPS 40
+#define PLAN_JSON_MAX 24576
+typedef struct { int id; char name[24]; double lat, lon; } wp_t;
+typedef struct { int id; char name[24]; int wps[RT_WPS]; int n; } rt_t;
+typedef struct {
+  wp_t wps[WP_MAX]; int nWps;
+  int dest, nextId;                   // destination waypoint id, 0 = none
+  rt_t routes[RT_MAX]; int nRoutes;
+  int route, nextRouteId;             // followed route id, 0 = none
+  uint32_t version;                   // goes up at every change
+} plan_t;
+extern plan_t g_plan;
+void plan_init(void);
+void plan_lock(void);
+void plan_unlock(void);
+wp_t* plan_wp(int id);
+rt_t* plan_rt(int id);
+void plan_changed(void);              // after changing g_plan (locked): saves, version + 1
+int plan_json(char* buf, size_t n);
+bool plan_set_json(const char* text); // the whole document from the web app
+int plan_add_wp(const char* name, double lat, double lon);
+void plan_delete_wp(int id);
+void plan_rename_wp(int id, const char* name);
+void plan_go(int id);                 // destination on / off
+void plan_follow(int routeId);        // follow / stop
+int plan_new_route(const char* name);
+void plan_delete_route(int id);
+void plan_rename_route(int id, const char* name);
+void plan_route_add(int rid, int wp);
+void plan_route_remove(int rid, int i);
+void plan_route_move(int rid, int i, int d);
+double plan_route_nm(const rt_t* r, int from);
+void plan_tick(void);
+// plan_ui.c: the Waypoint page, the waypoint card on the chart, the name and confirm dialogs
+void plan_page_create(lv_obj_t* parent);
+void plan_page_refresh(bool force);
+void plan_sheet(int wpId);
+void plan_ui_reset(void);            // card for a waypoint tapped on the chart
+void ui_prompt(const char* title, const char* initial, void (*done)(const char* text, void* ctx), void* ctx);
+void ui_confirm(const char* question, const char* yes, void (*done)(void* ctx), void* ctx);
+void ui_show_chart_at(double lat, double lon);   // ui.c: the chart page, centred there
+void chart_center(double lat, double lon);       // chart.c
 double nav_dist_nm(double lat1, double lon1, double lat2, double lon2);
 double nav_bearing(double lat1, double lon1, double lat2, double lon2);
 

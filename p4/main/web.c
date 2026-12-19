@@ -1,8 +1,7 @@
 // The Navigate Core Basic web app on the boat's network (http://<address of the P4>/): the same page as the
 // Heltec node (web/index.html with the web/navplotter-*.js modules, embedded gzip-compressed at build time by
 // p4/tools/embed_web.py), with the same /api/... calls answered from the P4's own state:
-//   /api/state, /api/config (GET, POST), /api/userdata (waypoints and the rest of the page's data, on the
-//   microSD), /api/track, /api/track.gpx, /api/track/new, /api/messages (GET, POST), /api/messages/read,
+//   /api/state, /api/config (GET, POST), /api/userdata (waypoints and routes, shared with the screen), /api/track, /api/track.gpx, /api/track/new, /api/messages (GET, POST), /api/messages/read,
 //   /api/mute, /api/quiet, /tiles/z/x/y.jpg (chart tiles from the microSD).
 // Not here: /api/anchor (the page then keeps the anchor watch itself, as long as it is open), the dead
 // reckoning and the black box download, the weather proxy (the page asks the weather service directly).
@@ -26,8 +25,6 @@ static httpd_handle_t server = NULL;
 extern const uint8_t page_gz_start[] asm("_binary_web_page_html_gz_start");
 extern const uint8_t page_gz_end[] asm("_binary_web_page_html_gz_end");
 
-#define USERDATA_FILE "/sdcard/navigate/userdata.json"
-#define USERDATA_MAX 65536
 #define FORM_MAX 2048
 
 // ---------- a growing text buffer in PSRAM ----------
@@ -185,7 +182,10 @@ static esp_err_t state_get(httpd_req_t* req) {
   uint32_t q[16];
   int nq = traffic_quiet_list(q, 16);
   for(int i = 0; i < nq; i++) sb_printf(&b, "%s\"%08lX\"", i ? "," : "", (unsigned long)q[i]);
-  sb_printf(&b, "],\"track\":");
+  plan_lock();
+  uint32_t udv = g_plan.version;
+  plan_unlock();
+  sb_printf(&b, "],\"udVersion\":%lu,\"track\":", (unsigned long)udv);
   track_state(&b);
   sb_printf(&b, ",\"anchor\":null,\"dr\":null,\"log\":null,\"att\":");
   if(s.hdgValid && s.imuLastUs && now - s.imuLastUs < 5000000)
@@ -269,37 +269,24 @@ static esp_err_t config_post(httpd_req_t* req) {
   return send_json(req, &b);
 }
 
-// ---------- /api/userdata: the page's waypoints and other data, one JSON document on the microSD ----------
+// ---------- /api/userdata: waypoints and routes, the same ones as the screen (plan.c) ----------
 static esp_err_t userdata_get(httpd_req_t* req) {
-  httpd_resp_set_type(req, "application/json");
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  FILE* f = nav_snapshot().sdOk ? fopen(USERDATA_FILE, "r") : NULL;
-  if(!f) return httpd_resp_sendstr(req, "{}");
-  char* buf = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
-  size_t r;
-  while(buf && (r = fread(buf, 1, 4096, f)) > 0) {
-    if(httpd_resp_send_chunk(req, buf, r) != ESP_OK) break;
-  }
-  fclose(f);
-  free(buf);
-  return httpd_resp_send_chunk(req, NULL, 0);
+  sbuf_t b;
+  if(!sb_init(&b, PLAN_JSON_MAX)) return send_text(req, "500 Internal Server Error", "{}");
+  b.n = plan_json(b.b, b.cap);
+  return send_json(req, &b);
 }
 
 static esp_err_t userdata_post(httpd_req_t* req) {
-  if(!nav_snapshot().sdOk) return send_text(req, "500 Internal Server Error", "{\"ok\":false}");
-  char* body = read_body(req, USERDATA_MAX);
-  if(!body || body[0] != '{') { free(body); return send_text(req, "400 Bad Request", "{\"ok\":false}"); }
-  mkdir("/sdcard/navigate", 0777);
-  FILE* f = fopen(USERDATA_FILE ".tmp", "w");
-  size_t len = strlen(body);
-  bool ok = f && fwrite(body, 1, len, f) == len;
-  if(f) fclose(f);
+  char* body = read_body(req, PLAN_JSON_MAX);
+  bool ok = body && plan_set_json(body);
   free(body);
-  if(ok) {
-    remove(USERDATA_FILE);
-    ok = rename(USERDATA_FILE ".tmp", USERDATA_FILE) == 0;
-  }
-  return ok ? send_text(req, "200 OK", "{\"ok\":true}") : send_text(req, "500 Internal Server Error", "{\"ok\":false}");
+  if(!ok) return send_text(req, "400 Bad Request", "{\"ok\":false}");
+  char r[48];
+  plan_lock();
+  snprintf(r, sizeof(r), "{\"ok\":true,\"version\":%lu}", (unsigned long)g_plan.version);
+  plan_unlock();
+  return send_text(req, "200 OK", r);
 }
 
 // ---------- the track ----------

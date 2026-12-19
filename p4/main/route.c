@@ -1,4 +1,4 @@
-// Plotting: one route of waypoints, the track of our boat, and the man overboard point.
+// The track of our boat and the man overboard point (waypoints and routes: plan.c).
 // Everything here runs in the LVGL task (screen events and its once-a-second timer): no locking.
 // The route is kept on the microSD (/sdcard/navigate/route.txt, "lat,lon" per line); the track goes to
 // /sdcard/navigate/track.csv as well as into memory for drawing.
@@ -11,15 +11,12 @@
 #include "esp_timer.h"
 #include "nav.h"
 
-#define ROUTE_FILE "/sdcard/navigate/route.txt"
 #define TRACK_FILE "/sdcard/navigate/track.csv"
 #define TRACK_MIN_M 15.0      // a new track point after this distance...
 #define TRACK_MAX_S 60        // ...or this time while moving
-#define ARRIVE_NM 0.05        // a waypoint is reached within this distance
 
 static const char* TAG = "route";
 
-route_t g_route;
 track_t g_track;
 mob_t g_mob;
 
@@ -33,80 +30,6 @@ double nav_bearing(double lat1, double lon1, double lat2, double lon2) {
   double r = M_PI / 180.0, p1 = lat1 * r, p2 = lat2 * r, dl = (lon2 - lon1) * r;
   double b = atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)) / r;
   return fmod(b + 360.0, 360.0);
-}
-
-void route_save(void) {
-  nav_state_t s = nav_snapshot();
-  if(!s.sdOk) return;
-  FILE* f = fopen(ROUTE_FILE, "w");
-  if(!f) return;
-  fprintf(f, "# Navigate route: lat,lon per waypoint; active %d\n", g_route.active);
-  for(int i = 0; i < g_route.n; i++) fprintf(f, "%.6f,%.6f\n", g_route.p[i].lat, g_route.p[i].lon);
-  fclose(f);
-}
-
-static void route_load(void) {
-  FILE* f = fopen(ROUTE_FILE, "r");
-  if(!f) return;
-  char line[64];
-  while(fgets(line, sizeof(line), f) && g_route.n < ROUTE_MAX) {
-    if(line[0] == '#') continue;
-    double la, lo;
-    if(sscanf(line, "%lf,%lf", &la, &lo) == 2 && fabs(la) <= 85 && fabs(lo) <= 180) {
-      g_route.p[g_route.n].lat = la;
-      g_route.p[g_route.n].lon = lo;
-      g_route.n++;
-    }
-  }
-  fclose(f);
-  ESP_LOGI(TAG, "route: %d waypoints", g_route.n);
-}
-
-void route_insert(int at, double lat, double lon) {
-  if(g_route.n >= ROUTE_MAX || at < 0 || at > g_route.n) return;
-  memmove(&g_route.p[at + 1], &g_route.p[at], sizeof(g_route.p[0]) * (g_route.n - at));
-  g_route.p[at].lat = lat;
-  g_route.p[at].lon = lon;
-  g_route.n++;
-  if(g_route.active >= at && g_route.active >= 0) g_route.active++;
-  route_save();
-}
-
-void route_delete(int i) {
-  if(i < 0 || i >= g_route.n) return;
-  memmove(&g_route.p[i], &g_route.p[i + 1], sizeof(g_route.p[0]) * (g_route.n - i - 1));
-  g_route.n--;
-  if(g_route.active > i) g_route.active--;
-  if(g_route.active >= g_route.n) g_route.active = -1;
-  route_save();
-}
-
-void route_clear(void) {
-  g_route.n = 0;
-  g_route.active = -1;
-  route_save();
-}
-
-// Starts at the waypoint closest ahead: the first one, or the nearest if we are already along the route
-void route_start(void) {
-  if(!g_route.n) return;
-  nav_state_t s = nav_snapshot();
-  int best = 0;
-  if(s.gpsFix) {
-    double bd = 1e9;
-    for(int i = 0; i < g_route.n; i++) {
-      double d = nav_dist_nm(s.lat, s.lon, g_route.p[i].lat, g_route.p[i].lon);
-      if(d < bd) { bd = d; best = i; }
-    }
-    if(best < g_route.n - 1 && bd < ARRIVE_NM) best++;
-  }
-  g_route.active = best;
-  route_save();
-}
-
-void route_stop(void) {
-  g_route.active = -1;
-  route_save();
 }
 
 void track_clear(void) {
@@ -133,6 +56,7 @@ void mob_clear(void) { g_mob.active = false; }
 // Once a second: the track, and the next waypoint when this one is reached
 void route_tick(void) {
   static int64_t lastTrackUs = 0;
+  plan_tick();
   nav_state_t s = nav_snapshot();
   if(!s.gpsFix) return;
   int64_t now = esp_timer_get_time();
@@ -158,22 +82,13 @@ void route_tick(void) {
       }
     }
   }
-  // Waypoint reached: on to the next, or the end of the route
-  if(g_route.active >= 0 && g_route.active < g_route.n) {
-    const route_pt_t* w = &g_route.p[g_route.active];
-    if(nav_dist_nm(s.lat, s.lon, w->lat, w->lon) < ARRIVE_NM) {
-      g_route.active = g_route.active + 1 < g_route.n ? g_route.active + 1 : -1;
-      ESP_LOGI(TAG, "waypoint reached, next %d", g_route.active);
-      route_save();
-    }
-  }
+  (void)0;
 }
 
 void route_init(void) {
-  g_route.active = -1;
   g_track.id = (uint32_t)(esp_timer_get_time() & 0xFFFF) + 1;  // a new id after each start: the web app reloads the track
   g_track.p = heap_caps_calloc(TRACK_MAX, sizeof(track_pt_t), MALLOC_CAP_SPIRAM);
-  route_load();
+  plan_init();
   // The track of the last hours from the card, so that it survives a restart
   FILE* f = fopen(TRACK_FILE, "r");
   if(f && g_track.p) {

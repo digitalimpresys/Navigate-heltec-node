@@ -25,7 +25,7 @@
 #define C_ALARM 0xE53935
 
 #define NAVBAR_H 84
-enum { PAGE_CHART, PAGE_RADAR, PAGE_INSTR, PAGE_COMPASS, PAGE_BOATS, PAGE_CHAT, PAGE_SETUP, PAGES };
+enum { PAGE_CHART, PAGE_RADAR, PAGE_INSTR, PAGE_COMPASS, PAGE_WP, PAGE_BOATS, PAGE_CHAT, PAGE_SETUP, PAGES };
 
 static const char* TAG = "ui";
 static lv_display_t* disp;
@@ -125,6 +125,8 @@ static void fmt_coord(char* out, size_t n, double v, bool isLat) {
 
 // ---------- pages ----------
 
+static void kb_close(void);
+
 static void show_page(int p) {
   page = p;
   for(int i = 0; i < PAGES; i++) {
@@ -132,14 +134,42 @@ static void show_page(int p) {
     else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(navBtn[i], lv_color_hex(i == p ? C_LINE : C_TILE), 0);
   }
-  if(kb) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  kb_close();
   if(p == PAGE_CHART) chart_refresh();
+  if(p == PAGE_WP) plan_page_refresh(true);
   if(p == PAGE_COMPASS) compass_refresh();
   if(p == PAGE_RADAR) radar_refresh();
   if(p == PAGE_CHAT) chatShownStamp = 0xFFFFFFFF;
 }
 
 static void nav_click(lv_event_t* e) { show_page((int)(intptr_t)lv_event_get_user_data(e)); }
+
+void ui_show_chart_at(double lat, double lon) {
+  show_page(PAGE_CHART);
+  chart_center(lat, lon);
+}
+
+// The keyboard takes the lower part of the screen: the page shrinks above it (the line being written stays in
+// sight) and the page bar goes away meanwhile
+static int kbPage = -1;
+static void kb_open(lv_obj_t* ta, lv_keyboard_mode_t mode) {
+  if(!kb) return;
+  lv_keyboard_set_mode(kb, mode);
+  lv_keyboard_set_textarea(kb, ta);
+  lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_update_layout(kb);
+  kbPage = page;
+  lv_obj_set_style_pad_bottom(pages[page], lv_obj_get_height(kb) + 10, 0);
+  if(navBar) lv_obj_add_flag(navBar, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_update_layout(pages[page]);
+  lv_obj_scroll_to_view_recursive(ta, LV_ANIM_OFF);
+}
+static void kb_close(void) {
+  if(kb) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  if(kbPage >= 0 && kbPage < PAGES && pages[kbPage]) lv_obj_set_style_pad_bottom(pages[kbPage], kbPage == PAGE_CHART ? 0 : NAVBAR_H + 24, 0);
+  kbPage = -1;
+  if(navBar) lv_obj_clear_flag(navBar, LV_OBJ_FLAG_HIDDEN);
+}
 
 static void build_instruments(lv_obj_t* parent) {
   bool land = landscape();
@@ -221,19 +251,18 @@ static void chat_send_click(lv_event_t* e) {
   int sel = chatSel < chatToCount ? chatSel : 0;
   chat_send(chatToIds[sel], chatToNames[sel], t);
   lv_textarea_set_text(chatTa, "");
-  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  kb_close();
   chatShownStamp = 0xFFFFFFFF;
 }
 
 static void chat_ta_event(lv_event_t* e) {
   lv_event_code_t code = lv_event_get_code(e);
   if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
-    lv_keyboard_set_textarea(kb, chatTa);
-    lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+    kb_open(chatTa, LV_KEYBOARD_MODE_TEXT_LOWER);
   } else if(code == LV_EVENT_READY) {
     chat_send_click(e);
-  } else if(code == LV_EVENT_CANCEL || code == LV_EVENT_DEFOCUSED) {
-    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  } else if(code == LV_EVENT_CANCEL) {
+    kb_close();
   }
 }
 
@@ -400,12 +429,12 @@ static void field_event(lv_event_t* e) {
   lv_obj_t* ta = lv_event_get_target(e);
   int f = (int)(intptr_t)lv_event_get_user_data(e);
   if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
-    lv_keyboard_set_mode(kb, (f == F_AISPORT || f == F_UDPPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_textarea(kb, ta);
-    lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
-  } else if(code == LV_EVENT_READY || code == LV_EVENT_DEFOCUSED || code == LV_EVENT_CANCEL) {
+    kb_open(ta, (f == F_AISPORT || f == F_UDPPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+  } else if(code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
     field_save(ta, f);
-    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+    kb_close();
+  } else if(code == LV_EVENT_DEFOCUSED) {
+    field_save(ta, f);
   }
 }
 
@@ -464,6 +493,8 @@ static void rebuild_async(void* arg) {
   apply_rotation();
   kb = NULL;
   navBar = NULL;
+  kbPage = -1;
+  plan_ui_reset();
   lv_obj_clean(lv_layer_top());
   lv_obj_clean(lv_screen_active());
   page = PAGE_SETUP;
@@ -811,6 +842,7 @@ static void refresh(lv_timer_t* timer) {
   }
   if(page == PAGE_BOATS) refresh_boats(n, &s);
   if(page == PAGE_RADAR) radar_refresh();
+  if(page == PAGE_WP) plan_page_refresh(false);
   if(page == PAGE_SETUP && netInfo) {
     net_state_t ns = net_state();
     nav_settings_t cs = settings_get();
@@ -883,6 +915,7 @@ static void build(void) {
   build_instruments(pages[PAGE_INSTR]);
   compass_create(pages[PAGE_COMPASS]);
   radar_create(pages[PAGE_RADAR]);
+  plan_page_create(pages[PAGE_WP]);
   build_boats(pages[PAGE_BOATS]);
   build_chat(pages[PAGE_CHAT]);
   build_setup(pages[PAGE_SETUP]);
@@ -907,7 +940,7 @@ static void build(void) {
   lv_obj_set_flex_flow(navBar, LV_FLEX_FLOW_ROW);
   lv_obj_clear_flag(navBar, LV_OBJ_FLAG_SCROLLABLE);
   static const char* names[PAGES] = {LV_SYMBOL_IMAGE "\nCarta", LV_SYMBOL_REFRESH "\nRadar", LV_SYMBOL_EYE_OPEN "\nStrumenti", LV_SYMBOL_GPS "\nBussola",
-                                     LV_SYMBOL_LIST "\nBarche", LV_SYMBOL_ENVELOPE "\nChat", LV_SYMBOL_SETTINGS "\nOpzioni"};
+                                     LV_SYMBOL_DIRECTORY "\nWaypoint", LV_SYMBOL_LIST "\nBarche", LV_SYMBOL_ENVELOPE "\nChat", LV_SYMBOL_SETTINGS "\nOpzioni"};
   for(int i = 0; i < PAGES; i++) {
     navBtn[i] = lv_button_create(navBar);
     lv_obj_set_flex_grow(navBtn[i], 1);
