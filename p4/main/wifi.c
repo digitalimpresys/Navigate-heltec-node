@@ -228,7 +228,8 @@ static void tcp_task(void* arg) {
     net_state_t s = net_state();
     const char* host = which ? cfg.gpsHost : cfg.aisHost;
     uint16_t portN = which ? cfg.gpsPort : cfg.aisPort;
-    if(!s.connected || !host[0] || !portN) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+    bool on = which ? (cfg.useNetGps && cfg.netGpsTcp) : cfg.useAis;
+    if(!on || !s.connected || !host[0] || !portN) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     uint32_t gen = generation;
     struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *res = NULL;
     char port[8], h[40];
@@ -283,19 +284,21 @@ static void udp_task(void* arg) {
   for(;;) {
     nav_settings_t cfg = settings_get();
     net_state_t s = net_state();
-    if(!s.connected || !cfg.udpPort) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+    // the boat network GPS over UDP (e.g. the RUT956's NMEA forwarding) on the GPS port
+    uint16_t udpPort = cfg.gpsPort;
+    if(!cfg.useNetGps || cfg.netGpsTcp || !s.connected || !udpPort) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     uint32_t gen = generation;
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(cfg.udpPort), .sin_addr.s_addr = htonl(INADDR_ANY)};
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(udpPort), .sin_addr.s_addr = htonl(INADDR_ANY)};
     struct timeval tv = {.tv_sec = 2};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     if(bind(sock, (struct sockaddr*)&a, sizeof(a)) != 0) {
-      ESP_LOGW(TAG, "UDP port %u busy", cfg.udpPort);
+      ESP_LOGW(TAG, "UDP port %u busy", udpPort);
       close(sock);
       vTaskDelay(pdMS_TO_TICKS(5000));
       continue;
     }
-    ESP_LOGI(TAG, "listening for NMEA on UDP %u", cfg.udpPort);
+    ESP_LOGI(TAG, "listening for NMEA on UDP %u", udpPort);
     while(gen == generation) {
       int n = recv(sock, buf, sizeof(buf) - 1, 0);
       if(n <= 0) continue;

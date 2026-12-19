@@ -164,6 +164,12 @@ static void kb_open(lv_obj_t* ta, lv_keyboard_mode_t mode) {
   lv_obj_update_layout(pages[page]);
   lv_obj_scroll_to_view_recursive(ta, LV_ANIM_OFF);
 }
+void ui_navbar_hide(void) {
+  if(navBar) lv_obj_add_flag(navBar, LV_OBJ_FLAG_HIDDEN);
+}
+void ui_navbar_show(void) {
+  if(navBar && kbPage < 0) lv_obj_clear_flag(navBar, LV_OBJ_FLAG_HIDDEN);
+}
 static void kb_close(void) {
   if(kb) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
   if(kbPage >= 0 && kbPage < PAGES && pages[kbPage]) lv_obj_set_style_pad_bottom(pages[kbPage], kbPage == PAGE_CHART ? 0 : NAVBAR_H + 24, 0);
@@ -404,25 +410,38 @@ static void refresh_chat(int nTargets) {
 
 // ---------- settings ----------
 
-enum { F_NAME, F_SSID, F_PASS, F_AISHOST, F_AISPORT, F_UDPPORT, F_GPSHOST, F_GPSPORT };
+enum { F_NAME, F_SSID, F_PASS, F_AISHOST, F_AISPORT, F_GPSHOST, F_GPSPORT };
 static lv_obj_t* netInfo;
 
+// The boat's systems and network: changes wait in "pend" until Salva
+static nav_settings_t pend;
+static lv_obj_t *lblSave, *rowGpsHost;
+static void mark_dirty(void) {
+  if(!lblSave) return;
+  lv_label_set_text(lblSave, "Modifiche non salvate: premere Salva");
+  lv_obj_set_style_text_color(lblSave, lv_color_hex(C_WARN), 0);
+}
+
 static void field_save(lv_obj_t* ta, int f) {
-  nav_settings_t s = settings_get();
   const char* t = lv_textarea_get_text(ta);
-  bool net = true;
-  switch(f) {
-    case F_NAME: strncpy(s.name, t, NAV_NAME_LEN - 1); s.name[NAV_NAME_LEN - 1] = '\0'; net = false; break;
-    case F_SSID: if(!strcmp(s.wifiSsid, t)) return; strncpy(s.wifiSsid, t, sizeof(s.wifiSsid) - 1); break;
-    case F_PASS: if(!strcmp(s.wifiPass, t)) return; strncpy(s.wifiPass, t, sizeof(s.wifiPass) - 1); break;
-    case F_AISHOST: if(!strcmp(s.aisHost, t)) return; strncpy(s.aisHost, t, sizeof(s.aisHost) - 1); break;
-    case F_AISPORT: if(s.aisPort == (uint16_t)atoi(t)) return; s.aisPort = (uint16_t)atoi(t); break;
-    case F_UDPPORT: if(s.udpPort == (uint16_t)atoi(t)) return; s.udpPort = (uint16_t)atoi(t); break;
-    case F_GPSHOST: if(!strcmp(s.gpsHost, t)) return; strncpy(s.gpsHost, t, sizeof(s.gpsHost) - 1); break;
-    case F_GPSPORT: if(s.gpsPort == (uint16_t)atoi(t)) return; s.gpsPort = (uint16_t)atoi(t); break;
+  if(f == F_NAME) {
+    nav_settings_t s = settings_get();
+    if(!strcmp(s.name, t)) return;
+    strncpy(s.name, t, NAV_NAME_LEN - 1);
+    s.name[NAV_NAME_LEN - 1] = '\0';
+    settings_set(&s);
+    return;
   }
-  settings_set(&s);
-  if(net) net_restart();
+  nav_settings_t old = pend;
+  switch(f) {
+    case F_SSID: strncpy(pend.wifiSsid, t, sizeof(pend.wifiSsid) - 1); break;
+    case F_PASS: strncpy(pend.wifiPass, t, sizeof(pend.wifiPass) - 1); break;
+    case F_AISHOST: strncpy(pend.aisHost, t, sizeof(pend.aisHost) - 1); break;
+    case F_AISPORT: pend.aisPort = (uint16_t)atoi(t); break;
+    case F_GPSHOST: strncpy(pend.gpsHost, t, sizeof(pend.gpsHost) - 1); break;
+    case F_GPSPORT: pend.gpsPort = (uint16_t)atoi(t); break;
+  }
+  if(memcmp(&old, &pend, sizeof(pend))) mark_dirty();
 }
 
 // Every text field of Options: the keyboard opens on it, the value is kept when the keyboard closes
@@ -431,7 +450,7 @@ static void field_event(lv_event_t* e) {
   lv_obj_t* ta = lv_event_get_target(e);
   int f = (int)(intptr_t)lv_event_get_user_data(e);
   if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
-    kb_open(ta, (f == F_AISPORT || f == F_UDPPORT || f == F_GPSPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+    kb_open(ta, (f == F_AISPORT || f == F_GPSPORT) ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
   } else if(code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
     field_save(ta, f);
     kb_close();
@@ -452,10 +471,46 @@ static lv_obj_t* field(lv_obj_t* row, int f, const char* value, const char* plac
   return ta;
 }
 
-static void gps_src_event(lv_event_t* e) {
+static void check_event(lv_event_t* e) {
+  bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  switch((int)(intptr_t)lv_event_get_user_data(e)) {
+    case 0: pend.useHeltec = on; break;
+    case 1: pend.useCompass = on; break;
+    case 2: pend.useNetGps = on; break;
+    case 3: pend.useAis = on; break;
+  }
+  mark_dirty();
+}
+
+static void proto_event(lv_event_t* e) {
+  pend.netGpsTcp = lv_dropdown_get_selected(lv_event_get_target(e)) ? 1 : 0;
+  if(rowGpsHost) {
+    if(pend.netGpsTcp) lv_obj_clear_flag(rowGpsHost, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(rowGpsHost, LV_OBJ_FLAG_HIDDEN);
+  }
+  mark_dirty();
+}
+
+static void save_event(lv_event_t* e) {
+  kb_close();
   nav_settings_t s = settings_get();
-  s.gpsSource = lv_dropdown_get_selected(lv_event_get_target(e));
+  bool net = strcmp(s.wifiSsid, pend.wifiSsid) || strcmp(s.wifiPass, pend.wifiPass);
+  s.useHeltec = pend.useHeltec;
+  s.useCompass = pend.useCompass;
+  s.useNetGps = pend.useNetGps;
+  s.useAis = pend.useAis;
+  s.netGpsTcp = pend.netGpsTcp;
+  memcpy(s.wifiSsid, pend.wifiSsid, sizeof(s.wifiSsid));
+  memcpy(s.wifiPass, pend.wifiPass, sizeof(s.wifiPass));
+  memcpy(s.aisHost, pend.aisHost, sizeof(s.aisHost));
+  memcpy(s.gpsHost, pend.gpsHost, sizeof(s.gpsHost));
+  s.aisPort = pend.aisPort;
+  s.gpsPort = pend.gpsPort;
   settings_set(&s);
+  (void)net;
+  net_restart();  // the connections again, with the new choices
+  lv_label_set_text(lblSave, LV_SYMBOL_OK " Salvato");
+  lv_obj_set_style_text_color(lblSave, lv_color_hex(C_OK), 0);
 }
 
 static void share_event(lv_event_t* e) {
@@ -496,6 +551,7 @@ static void rebuild_async(void* arg) {
   kb = NULL;
   navBar = NULL;
   kbPage = -1;
+  lblSave = rowGpsHost = NULL;
   plan_ui_reset();
   lv_obj_clean(lv_layer_top());
   lv_obj_clean(lv_screen_active());
@@ -521,6 +577,28 @@ static lv_obj_t* setup_row(lv_obj_t* parent, const char* label) {
   lv_obj_set_style_pad_row(row, 10, 0);
   lv_obj_t* l = text(row, label, &lv_font_montserrat_28, C_DIM);
   lv_obj_set_width(l, 300);
+  return row;
+}
+
+// A system of the boat: its tick and name, then its fields on the same line
+static lv_obj_t* sys_row(lv_obj_t* parent, const char* name, bool on, int which) {
+  lv_obj_t* row = box(parent);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 16, 0);
+  lv_obj_set_style_pad_row(row, 10, 0);
+  lv_obj_t* cb = lv_checkbox_create(row);
+  lv_checkbox_set_text(cb, name);
+  lv_obj_set_width(cb, 340);
+  lv_obj_set_style_text_font(cb, &lv_font_montserrat_28, 0);
+  lv_obj_set_style_text_color(cb, lv_color_hex(C_TEXT), 0);
+  lv_obj_set_style_pad_all(cb, 6, LV_PART_INDICATOR);
+  lv_obj_set_style_border_color(cb, lv_color_hex(C_DIM), LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(cb, lv_color_hex(C_OK), LV_PART_INDICATOR | LV_STATE_CHECKED);
+  lv_obj_set_style_border_color(cb, lv_color_hex(C_OK), LV_PART_INDICATOR | LV_STATE_CHECKED);
+  if(on) lv_obj_add_state(cb, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(cb, check_event, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)which);
   return row;
 }
 
@@ -582,32 +660,66 @@ static void build_setup(lv_obj_t* parent) {
     lv_obj_center(l);
   }
 
-  lv_obj_t* hdr = text(col, "Rete WiFi di bordo", &lv_font_montserrat_28, C_TEXT);
+  pend = s;
+  lv_obj_t* hdr = text(col, "Sistemi collegati", &lv_font_montserrat_28, C_TEXT);
   lv_obj_set_style_pad_top(hdr, 10, 0);
-  r = setup_row(col, "Nome della rete");
-  field(r, F_SSID, s.wifiSsid, "es. RUT956", false);
-  r = setup_row(col, "Password");
-  field(r, F_PASS, s.wifiPass, "", true);
-  r = setup_row(col, "Ricevitore AIS (TCP)");
-  field(r, F_AISHOST, s.aisHost, "192.168.1.100", false);
-  r = setup_row(col, "Porta AIS");
+  lv_obj_t* sysBox = box(col);
+  lv_obj_set_size(sysBox, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(sysBox, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(sysBox, 18, 0);
+  lv_obj_set_style_pad_all(sysBox, 18, 0);
+  lv_obj_set_style_bg_color(sysBox, lv_color_hex(C_TILE), 0);
+  lv_obj_set_style_bg_opa(sysBox, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(sysBox, 16, 0);
   char num[8];
-  snprintf(num, sizeof(num), "%u", s.aisPort);
-  field(r, F_AISPORT, num, "2000", false);
-  r = setup_row(col, "GPS del router (TCP)");
-  field(r, F_GPSHOST, s.gpsHost, "es. 192.168.1.2 (vuoto = no)", false);
-  r = setup_row(col, "Porta GPS");
-  snprintf(num, sizeof(num), "%u", s.gpsPort);
-  field(r, F_GPSPORT, num, "10110", false);
-  r = setup_row(col, "NMEA dal router (UDP)");
-  snprintf(num, sizeof(num), "%u", s.udpPort);
-  field(r, F_UDPPORT, num, "10110 (0 = no)", false);
-  r = setup_row(col, "GPS da usare");
-  lv_obj_t* dg = lv_dropdown_create(r);
-  lv_dropdown_set_options(dg, "Heltec, poi rete\nSolo Heltec\nSolo rete (AIS / router)");
-  lv_dropdown_set_selected(dg, s.gpsSource);
-  style_dropdown(dg);
-  lv_obj_add_event_cb(dg, gps_src_event, LV_EVENT_VALUE_CHANGED, NULL);
+  // Heltec, compass: a tick each
+  r = sys_row(sysBox, "Heltec V4 (LoRa e GPS)", pend.useHeltec, 0);
+  text(r, "USB-A o pin GPIO4/5", &lv_font_montserrat_20, C_DIM);
+  r = sys_row(sysBox, "Bussola / giroscopio", pend.useCompass, 1);
+  text(r, "arriva dalla Heltec (ESP-NOW o USB)", &lv_font_montserrat_20, C_DIM);
+  // Boat WiFi: name and password on one line
+  r = setup_row(sysBox, "WiFi di bordo");
+  lv_obj_set_width(lv_obj_get_child(r, 0), 340);
+  lv_obj_set_width(field(r, F_SSID, pend.wifiSsid, "nome rete", false), 300);
+  lv_obj_set_width(field(r, F_PASS, pend.wifiPass, "password", true), 300);
+  // Router GPS: tick, UDP/TCP, (host), port
+  r = sys_row(sysBox, "GPS della rete di bordo", pend.useNetGps, 2);
+  lv_obj_t* dp = lv_dropdown_create(r);
+  lv_dropdown_set_options(dp, "UDP\nTCP");
+  lv_dropdown_set_selected(dp, pend.netGpsTcp);
+  lv_obj_set_width(dp, 130);
+  lv_obj_set_style_text_font(dp, &lv_font_montserrat_20, 0);
+  lv_obj_set_style_text_font(lv_dropdown_get_list(dp), &lv_font_montserrat_20, 0);
+  lv_obj_add_event_cb(dp, proto_event, LV_EVENT_VALUE_CHANGED, NULL);
+  text(r, "porta", &lv_font_montserrat_20, C_DIM);
+  snprintf(num, sizeof(num), "%u", pend.gpsPort);
+  lv_obj_set_width(field(r, F_GPSPORT, num, "10110", false), 150);
+  rowGpsHost = setup_row(sysBox, "   indirizzo (TCP)");
+  lv_obj_set_width(lv_obj_get_child(rowGpsHost, 0), 340);
+  lv_obj_set_width(field(rowGpsHost, F_GPSHOST, pend.gpsHost, "es. 192.168.1.2", false), 300);
+  if(!pend.netGpsTcp) lv_obj_add_flag(rowGpsHost, LV_OBJ_FLAG_HIDDEN);
+  // AIS: tick, address, port
+  r = sys_row(sysBox, "Ricevitore AIS (TCP)", pend.useAis, 3);
+  lv_obj_set_width(field(r, F_AISHOST, pend.aisHost, "192.168.1.100", false), 300);
+  text(r, "porta", &lv_font_montserrat_20, C_DIM);
+  snprintf(num, sizeof(num), "%u", pend.aisPort);
+  lv_obj_set_width(field(r, F_AISPORT, num, "2000", false), 150);
+  // Save
+  r = box(sysBox);
+  lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(r, 24, 0);
+  lv_obj_t* bs = lv_button_create(r);
+  lv_obj_set_size(bs, 220, 70);
+  lv_obj_set_style_bg_color(bs, lv_color_hex(C_OK), 0);
+  lv_obj_set_style_radius(bs, 14, 0);
+  lv_obj_add_event_cb(bs, save_event, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* bl = text(bs, LV_SYMBOL_SAVE " Salva", &lv_font_montserrat_28, C_BG);
+  lv_obj_center(bl);
+  lblSave = text(r, "", &lv_font_montserrat_20, C_DIM);
+  lv_obj_set_flex_grow(lblSave, 1);
+  lv_label_set_long_mode(lblSave, LV_LABEL_LONG_WRAP);
   netInfo = text(col, "", &lv_font_montserrat_20, C_DIM);
   lv_obj_set_width(netInfo, LV_PCT(100));
   lv_label_set_long_mode(netInfo, LV_LABEL_LONG_WRAP);
@@ -1006,6 +1118,8 @@ static void touch_log(lv_event_t* e) {
     return;
   }
   if(!navBar) return;
+  // while a keyboard is open (Options, chat, a name to write) the bar stays away
+  if(kbPage >= 0 || plan_dialog_open()) { lv_obj_add_flag(navBar, LV_OBJ_FLAG_HIDDEN); return; }
   if(LV_ABS(p.x - start.x) + LV_ABS(p.y - start.y) > 40) lv_obj_add_flag(navBar, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_clear_flag(navBar, LV_OBJ_FLAG_HIDDEN);
 }

@@ -89,9 +89,12 @@ static void (*promptDone)(const char*, void*);
 static void (*confirmDone)(void*);
 static void* dlgCtx;
 
+void ui_navbar_show(void);
+void ui_navbar_hide(void);
 static void dlg_close(void) {
   if(dlg) lv_obj_delete_async(dlg);
   dlg = dlgTa = NULL;
+  ui_navbar_show();
 }
 
 static void prompt_ok(lv_event_t* e) {
@@ -116,6 +119,7 @@ static void kb_event(lv_event_t* e) {
 
 static lv_obj_t* dlg_base(void) {
   if(dlg) lv_obj_delete(dlg);
+  ui_navbar_hide();
   dlg = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(dlg);
   lv_obj_set_size(dlg, LV_PCT(100), LV_PCT(100));
@@ -486,3 +490,5 @@ void plan_ui_reset(void) {
   sheet = NULL;
   page = list = NULL;
 }
+
+bool plan_dialog_open(void) { return dlg != NULL; }

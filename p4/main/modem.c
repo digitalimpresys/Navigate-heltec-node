@@ -34,6 +34,7 @@ static volatile bool usbGone = false;
 static volatile uint32_t usbBytes = 0, uartBytes = 0, usbTxErr = 0;
 
 static void handle_line(char* line, const char* via) {
+  if(!settings_get().useHeltec) return;  // Heltec not ticked in Options: ignored
   int64_t now = esp_timer_get_time();
   NAV_LOCK();
   g_nav.modemLastUs = now;
