@@ -1,6 +1,8 @@
 // Settings kept in flash (NVS namespace "nav"), changed from the Settings page of the screen.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include "esp_log.h"
 #include "bsp/esp-bsp.h"
 #include "nvs.h"
 #include "nav.h"
@@ -29,10 +31,68 @@ static nav_settings_t cur = {
 };
 const float RADAR_RANGES[7] = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+static bool fromNvs = false;   // the flash had our settings (not erased by an installation)
+
+#define SETTINGS_FILE "/sdcard/navigate/settings.txt"
+
+// A copy of the settings on the microSD, one "key=value" per line: an installation that erases the flash
+// (the "erase" choice of the flasher) does not lose them.
+static void sd_write(const nav_settings_t* c) {
+  if(!nav_snapshot().sdOk) return;
+  FILE* f = fopen(SETTINGS_FILE, "w");
+  if(!f) return;
+  fprintf(f, "# Navigate Core Basic P4 settings (copy of the flash)\n");
+  fprintf(f, "name=%s\nshare=%d\nrot=%d\naprof=%d\nrange=%d\nzoom=%d\nbright=%d\nup=%d\nslora=%d\nsais=%d\nrrange=%d\n",
+          c->name, c->share, c->rotation, c->alarmProfile, c->alarmRangeNm, c->zoom, c->brightness, c->chartUp, c->showLora,
+          c->showAis, c->radarRange);
+  fprintf(f, "ssid=%s\npass=%s\naishost=%s\naisport=%u\nudpport=%u\ngpssrc=%d\n", c->wifiSsid, c->wifiPass, c->aisHost,
+          c->aisPort, c->udpPort, c->gpsSource);
+  fclose(f);
+}
+
+static void str_set(char* dst, size_t n, const char* v) { strncpy(dst, v, n - 1); dst[n - 1] = '\0'; }
+
+// After the microSD is mounted: if the flash had no settings, take them from the card
+void settings_restore_sd(void) {
+  if(fromNvs) { sd_write(&cur); return; }  // keep the card's copy up to date
+  FILE* f = fopen(SETTINGS_FILE, "r");
+  if(!f) return;
+  nav_settings_t c = settings_get();
+  char line[160];
+  while(fgets(line, sizeof(line), f)) {
+    char* eq = strchr(line, '=');
+    if(line[0] == '#' || !eq) continue;
+    *eq = '\0';
+    char* v = eq + 1;
+    v[strcspn(v, "\r\n")] = '\0';
+    int n = atoi(v);
+    if(!strcmp(line, "name")) str_set(c.name, sizeof(c.name), v);
+    else if(!strcmp(line, "share")) c.share = n;
+    else if(!strcmp(line, "rot") && n <= 2) c.rotation = n;
+    else if(!strcmp(line, "aprof") && n <= 3) c.alarmProfile = n;
+    else if(!strcmp(line, "range")) c.alarmRangeNm = n;
+    else if(!strcmp(line, "zoom") && n >= 3 && n <= 18) c.zoom = n;
+    else if(!strcmp(line, "bright") && n >= 10 && n <= 100) c.brightness = n;
+    else if(!strcmp(line, "up") && n <= 2) c.chartUp = n;
+    else if(!strcmp(line, "slora")) c.showLora = n;
+    else if(!strcmp(line, "sais")) c.showAis = n;
+    else if(!strcmp(line, "rrange") && n < 7) c.radarRange = n;
+    else if(!strcmp(line, "ssid")) str_set(c.wifiSsid, sizeof(c.wifiSsid), v);
+    else if(!strcmp(line, "pass")) str_set(c.wifiPass, sizeof(c.wifiPass), v);
+    else if(!strcmp(line, "aishost")) str_set(c.aisHost, sizeof(c.aisHost), v);
+    else if(!strcmp(line, "aisport")) c.aisPort = n;
+    else if(!strcmp(line, "udpport")) c.udpPort = n;
+    else if(!strcmp(line, "gpssrc") && n <= 2) c.gpsSource = n;
+  }
+  fclose(f);
+  settings_set(&c);  // back into the flash too
+  ESP_LOGI("settings", "settings restored from the microSD");
+}
 
 void settings_load(void) {
   nvs_handle_t h;
   if(nvs_open("nav", NVS_READONLY, &h) != ESP_OK) return;
+  fromNvs = true;
   nav_settings_t s = cur;
   size_t len = sizeof(s.name);
   nvs_get_str(h, "name", s.name, &len);
@@ -94,6 +154,8 @@ void settings_set(const nav_settings_t* s) {
   nvs_set_str(h, "aishost", s->aisHost);
   nvs_commit(h);
   nvs_close(h);
+  fromNvs = true;
+  sd_write(s);
 }
 
 void settings_boat_name(char* out) {

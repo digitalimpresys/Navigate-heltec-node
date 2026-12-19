@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.7.1-p4"
+#define NAV_VERSION "0.7.2-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -75,6 +75,7 @@ typedef struct {
   uint8_t gpsSource;                  // 0 auto (Heltec, else network), 1 Heltec only, 2 network only
 } nav_settings_t;
 void settings_load(void);
+void settings_restore_sd(void);             // after the microSD: settings from the card if the flash was erased
 nav_settings_t settings_get(void);
 void settings_set(const nav_settings_t* s); // stores and applies
 void settings_boat_name(char* out);         // the name sent over LoRa
