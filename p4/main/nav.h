@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.8.0-p4"
+#define NAV_VERSION "0.8.1-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -169,6 +169,8 @@ double nav_bearing(double lat1, double lon1, double lat2, double lon2);
 typedef struct {
   bool started, connected;
   char ip[16];
+  uint8_t lastReason;             // why the last attempt failed (wifi_err_reason_t), 0 = none yet
+  uint32_t tries;                 // connection attempts since the start
   bool tcpUp;
   uint32_t tcpLines, udpLines, aisMsgs;
 } net_state_t;

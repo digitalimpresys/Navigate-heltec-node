@@ -816,10 +816,20 @@ static void refresh(lv_timer_t* timer) {
     nav_settings_t cs = settings_get();
     if(!cs.wifiSsid[0]) lv_label_set_text(netInfo, "WiFi spento: inserisca il nome della rete di bordo.");
     else
+    {
+      char why[80] = "in collegamento...";
+      if(!ns.connected && ns.lastReason) {
+        int r = ns.lastReason;
+        const char* t = r == 201 ? "rete non trovata (nome sbagliato o troppo lontana)"
+                        : (r == 15 || r == 204 || r == 202 || r == 2 || r == 205) ? "password sbagliata o rifiutata"
+                                                                                 : "non riesce";
+        snprintf(why, sizeof(why), "%s (codice %d, tentativo %lu)", t, r, (unsigned long)ns.tries);
+      }
       label_fmt(netInfo, "WiFi: %s%s%s%s\nAIS %s:%u: %s, %lu righe, %lu messaggi AIS\nUDP %u: %lu righe",
-                !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : "in collegamento..."),
+                !ns.started ? "non avviato (chip C6)" : (ns.connected ? "collegato, indirizzo " : why),
                 ns.connected ? ns.ip : "", ns.connected ? "  -  pagina web: http://" : "", ns.connected ? ns.ip : "", cs.aisHost, cs.aisPort, ns.tcpUp ? "collegato" : "non collegato",
                 (unsigned long)ns.tcpLines, (unsigned long)ns.aisMsgs, cs.udpPort, (unsigned long)ns.udpLines);
+    }
   }
   if(page == PAGE_CHAT) refresh_chat(n);
   int unread = chat_unread();

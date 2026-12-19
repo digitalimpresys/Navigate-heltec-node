@@ -50,13 +50,21 @@ static void dispatch(char* line, bool tcp) {
 
 static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   if(base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+    portENTER_CRITICAL(&mux);
+    st.tries++;
+    portEXIT_CRITICAL(&mux);
     esp_wifi_connect();
+  } else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+    ESP_LOGI(TAG, "joined the network, waiting for an address (DHCP)");
   } else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    wifi_event_sta_disconnected_t* d = data;
     portENTER_CRITICAL(&mux);
     st.connected = false;
     st.ip[0] = '\0';
+    st.lastReason = d ? d->reason : 0;
+    st.tries++;
     portEXIT_CRITICAL(&mux);
-    ESP_LOGW(TAG, "not connected, trying again");
+    ESP_LOGW(TAG, "not connected (reason %d), trying again", d ? d->reason : -1);
     vTaskDelay(pdMS_TO_TICKS(3000));
     esp_wifi_connect();
   } else if(base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -67,6 +75,8 @@ static void on_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
     portEXIT_CRITICAL(&mux);
     ESP_LOGI(TAG, "connected, address %s", st.ip);
     generation++;
+  } else if(base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
+    ESP_LOGW(TAG, "address lost");
   }
 }
 
@@ -82,6 +92,18 @@ static void wifi_apply(void) {
   ESP_LOGI(TAG, "network \"%s\"", cfg.wifiSsid);
 }
 
+// Every 15 s while not connected: where it stands, in the log
+static void watch_task(void* arg) {
+  int64_t since = 0;
+  for(;;) {
+    vTaskDelay(pdMS_TO_TICKS(15000));
+    net_state_t s = net_state();
+    since += 15;
+    if(s.connected) { since = 0; continue; }
+    ESP_LOGW(TAG, "still not connected after %lld s: %lu attempts, last reason %d", (long long)since, (unsigned long)s.tries, s.lastReason);
+  }
+}
+
 static bool wifi_begin(void) {
   if(wifiInit) return true;
   esp_netif_init();
@@ -95,6 +117,7 @@ static bool wifi_begin(void) {
   }
   esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, on_event, NULL);
   esp_wifi_set_mode(WIFI_MODE_STA);
   nav_settings_t cfg = settings_get();
   wifi_config_t w = {0};
@@ -108,6 +131,7 @@ static bool wifi_begin(void) {
     return false;
   }
   wifiInit = true;
+  xTaskCreate(watch_task, "wifiwatch", 3072, NULL, 2, NULL);
   web_start();
   portENTER_CRITICAL(&mux);
   st.started = true;
