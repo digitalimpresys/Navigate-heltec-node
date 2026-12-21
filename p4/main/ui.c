@@ -539,6 +539,20 @@ static void bright_event(lv_event_t* e) {
   if(lv_event_get_code(e) == LV_EVENT_RELEASED) settings_set(&s);
 }
 
+static void sound_on_event(lv_event_t* e) {
+  nav_settings_t s = settings_get();
+  s.soundOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  settings_set(&s);
+}
+static void volume_event(lv_event_t* e) {
+  if(lv_event_get_code(e) != LV_EVENT_RELEASED) return;
+  nav_settings_t s = settings_get();
+  s.volume = lv_slider_get_value(lv_event_get_target(e));
+  settings_set(&s);
+  sound_test();
+}
+static void sound_test_event(lv_event_t* e) { sound_test(); }
+
 static void build(void);
 
 static void apply_rotation(void) {
@@ -723,6 +737,24 @@ static void build_setup(lv_obj_t* parent) {
   netInfo = text(col, "", &lv_font_montserrat_20, C_DIM);
   lv_obj_set_width(netInfo, LV_PCT(100));
   lv_label_set_long_mode(netInfo, LV_LABEL_LONG_WRAP);
+
+  r = setup_row(col, "Allarmi sonori");
+  lv_obj_t* ssw = lv_switch_create(r);
+  lv_obj_set_size(ssw, 90, 46);
+  if(s.soundOn) lv_obj_add_state(ssw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(ssw, sound_on_event, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_t* tb = lv_button_create(r);
+  lv_obj_set_size(tb, 150, 60);
+  lv_obj_set_style_radius(tb, 14, 0);
+  lv_obj_set_style_bg_color(tb, lv_color_hex(C_TILE), 0);
+  lv_obj_add_event_cb(tb, sound_test_event, LV_EVENT_CLICKED, NULL);
+  lv_obj_center(text(tb, LV_SYMBOL_AUDIO " Prova", &lv_font_montserrat_20, C_TEXT));
+  r = setup_row(col, "Volume");
+  lv_obj_t* vs = lv_slider_create(r);
+  lv_obj_set_width(vs, 400);
+  lv_slider_set_range(vs, 20, 100);
+  lv_slider_set_value(vs, s.volume, LV_ANIM_OFF);
+  lv_obj_add_event_cb(vs, volume_event, LV_EVENT_RELEASED, NULL);
 
   r = setup_row(col, "Luminosita'");
   lv_obj_t* sl = lv_slider_create(r);

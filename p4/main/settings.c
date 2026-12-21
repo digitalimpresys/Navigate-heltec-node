@@ -28,6 +28,8 @@ static nav_settings_t cur = {
   .aisPort = 2000,
   .udpPort = 10110,
   .gpsHost = "",
+  .soundOn = true,
+  .volume = 70,
   .useHeltec = true,
   .useCompass = true,
   .useNetGps = false,
@@ -59,8 +61,8 @@ static void sd_write(const nav_settings_t* c) {
           c->showAis, c->radarRange);
   fprintf(f, "ssid=%s\npass=%s\naishost=%s\naisport=%u\nudpport=%u\ngpssrc=%d\n", c->wifiSsid, c->wifiPass, c->aisHost,
           c->aisPort, c->udpPort, c->gpsSource);
-  fprintf(f, "gpshost=%s\ngpsport=%u\nuheltec=%d\nucompass=%d\nunetgps=%d\nuais=%d\nngtcp=%d\n", c->gpsHost, c->gpsPort,
-          c->useHeltec, c->useCompass, c->useNetGps, c->useAis, c->netGpsTcp);
+  fprintf(f, "gpshost=%s\ngpsport=%u\nuheltec=%d\nucompass=%d\nunetgps=%d\nuais=%d\nngtcp=%d\nsnd=%d\nvol=%d\n", c->gpsHost, c->gpsPort,
+          c->useHeltec, c->useCompass, c->useNetGps, c->useAis, c->netGpsTcp, c->soundOn, c->volume);
   fprintf(f, "acpa=%d\natcpa=%d\nwtiles=%d\nwsound=%d\nlang=%s\n", (int)(c->alarmCpaNm * 100 + 0.5f), c->alarmTcpaMin, c->webTiles,
           c->webSound, c->lang);
   fclose(f);
@@ -101,6 +103,8 @@ void settings_restore_sd(void) {
     else if(!strcmp(line, "gpshost")) str_set(c.gpsHost, sizeof(c.gpsHost), v);
     else if(!strcmp(line, "gpsport")) c.gpsPort = n;
     else if(!strcmp(line, "uheltec")) c.useHeltec = n;
+    else if(!strcmp(line, "snd")) c.soundOn = n;
+    else if(!strcmp(line, "vol") && n >= 20 && n <= 100) c.volume = n;
     else if(!strcmp(line, "ucompass")) c.useCompass = n;
     else if(!strcmp(line, "unetgps")) c.useNetGps = n;
     else if(!strcmp(line, "uais")) c.useAis = n;
@@ -146,6 +150,8 @@ void settings_load(void) {
   if(nvs_get_u16(h, "udpport", &w) == ESP_OK) s.udpPort = w;
   if(nvs_get_u16(h, "gpsport", &w) == ESP_OK) s.gpsPort = w;
   if(nvs_get_u8(h, "uheltec", &v) == ESP_OK) s.useHeltec = v;
+  if(nvs_get_u8(h, "snd", &v) == ESP_OK) s.soundOn = v;
+  if(nvs_get_u8(h, "vol", &v) == ESP_OK && v >= 20 && v <= 100) s.volume = v;
   if(nvs_get_u8(h, "ucompass", &v) == ESP_OK) s.useCompass = v;
   if(nvs_get_u8(h, "unetgps", &v) == ESP_OK) s.useNetGps = v;
   else s.useNetGps = s.gpsSource == 2;  // from the earlier "GPS to use" choice
@@ -197,6 +203,8 @@ void settings_set(const nav_settings_t* s) {
   nvs_set_u16(h, "udpport", s->udpPort);
   nvs_set_u16(h, "gpsport", s->gpsPort);
   nvs_set_u8(h, "uheltec", s->useHeltec);
+  nvs_set_u8(h, "snd", s->soundOn);
+  nvs_set_u8(h, "vol", s->volume);
   nvs_set_u8(h, "ucompass", s->useCompass);
   nvs_set_u8(h, "unetgps", s->useNetGps);
   nvs_set_u8(h, "uais", s->useAis);

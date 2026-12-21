@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.9.2-p4"
+#define NAV_VERSION "0.10.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -71,6 +71,8 @@ typedef struct {
   char wifiSsid[33], wifiPass[65];    // the boat's WiFi (station); empty = off
   char aisHost[40];                   // NMEA over TCP (AIS + GPS), e.g. the QK-A026+: "192.168.1.100"
   uint16_t aisPort;                   // 2000
+  bool soundOn;                       // alarm sounds from the speaker
+  uint8_t volume;                     // 20..100
   bool useHeltec;                     // the boat's systems in use (Options, ticks): Heltec V4 (LoRa, GPS)...
   bool useCompass;                    // ...the compass/gyro arriving through the Heltec...
   bool useNetGps;                     // ...the GPS from the boat network (router, AIS receiver)...
@@ -89,6 +91,8 @@ typedef struct {
 float settings_alarm_cpa(const nav_settings_t* s);     // of the chosen profile, custom included
 float settings_alarm_tcpa_min(const nav_settings_t* s);
 void settings_load(void);
+void sound_start(void);                     // sound.c: speaker alarms
+void sound_test(void);
 void settings_restore_sd(void);             // after the microSD: settings from the card if the flash was erased
 nav_settings_t settings_get(void);
 void settings_set(const nav_settings_t* s); // stores and applies
