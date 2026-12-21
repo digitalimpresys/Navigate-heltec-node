@@ -208,6 +208,7 @@ static bool wifi_begin(void) {
   wifi_apply();
   xTaskCreate(watch_task, "wifiwatch", 3072, NULL, 2, NULL);
   web_start();
+  modem_wifi_start();  // the Heltec modem 0.5.0 without wires, in the node's own network
   portENTER_CRITICAL(&mux);
   st.started = true;
   portEXIT_CRITICAL(&mux);

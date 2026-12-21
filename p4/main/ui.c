@@ -905,7 +905,7 @@ static void refresh_status(const nav_state_t* s, int64_t now) {
     label_fmt(lblFoot, "Barca %s\nModem %s via %s, nodo %08lX, %.3f MHz, %lu pacchetti trasmessi\nNavigate Core Basic P4 %s", name, s->modemVersion,
               s->modemVia, (unsigned long)s->modemId, s->loraMhz, (unsigned long)traffic_tx_count(), NAV_VERSION);
   else
-    label_fmt(lblFoot, "Barca %s\nNessun modem: Heltec nella porta USB-A o sui pin GPIO%d/GPIO%d\nNavigate Core Basic P4 %s", name, CONFIG_NAV_MODEM_UART_TX,
+    label_fmt(lblFoot, "Barca %s\nNessun modem: Heltec nella porta USB-A, sui pin GPIO%d/GPIO%d o in WiFi (modem 0.5.0)\nNavigate Core Basic P4 %s", name, CONFIG_NAV_MODEM_UART_TX,
               CONFIG_NAV_MODEM_UART_RX, NAV_VERSION);
 }
 

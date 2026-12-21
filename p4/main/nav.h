@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.10.0-p4"
+#define NAV_VERSION "0.11.0-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -16,7 +16,7 @@ typedef struct {
   uint32_t rxPackets, txOk, txErr;
   int lastRssi;
   float lastSnr;
-  char modemVia[8];           // "USB" or "UART": where the last line came from
+  char modemVia[8];           // "USB", "UART" or "WiFi": where the last line came from
   // GPS (RMC and GGA from the modem)
   bool gpsFix;
   double lat, lon;
@@ -54,6 +54,7 @@ static inline nav_state_t nav_snapshot(void) {
 // modem.c
 void modem_start(void);
 void modem_send(const char* text);   // one line to the modem, ending in \n
+void modem_wifi_start(void);         // the Heltec over WiFi (UDP 4211): once the network stack runs
 
 // settings.c: kept in flash (NVS)
 #define NAV_NAME_LEN 12               // 11 characters + terminator, as in the LoRa packet

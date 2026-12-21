@@ -30,6 +30,15 @@ The modem repeats every line on its UART0 (115200 baud) as well as on USB.
 
 Other pins: `idf.py menuconfig` > Navigate P4.
 
+**Or without wires (P4 0.11, modem 0.5.0 or later):** the Heltec on a power supply of its own joins the
+node's own WiFi network (`Navigate-<name>`, password `navigate`) and sends the same lines in UDP to
+192.168.4.1 port 4211; the P4 answers to the address they came from. The first time the modem finds the
+network by itself (the strongest `Navigate-...` network where a P4 answers) and keeps it; `NET SSID <name>`
+over the modem's USB chooses one, `NET OFF` forgets it. The automatic search stops as soon as a command comes
+over the cable. The P4 cannot use ESP-NOW (its ESP32-C6 does not offer it through ESP-Hosted), hence the WiFi.
+The Giroscopio Esp-Now is on channel 1: keep the boat's router on channel 1 too, since the node's network
+follows the router's channel.
+
 ## Image
 
 GitHub Actions (`.github/workflows/p4.yml`) builds `navigate-p4.bin`, one file to write at **0x0**, in the
