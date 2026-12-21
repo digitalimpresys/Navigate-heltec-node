@@ -156,6 +156,15 @@ The same as on the Linux node (Navplotter-Linux, `navplotter/imu.py`, `stima.py`
 
 **Black box** on the SD card, in `/log`, one file a day (`2026-11-26.jsonl`) in the same format as the Linux node, so `tools/stima_replay.py` there replays it: GPS once a second when moving (once a minute when still), compass the same, dead reckoning every 10 seconds. Nothing is written before the GPS has given the date once (the board has no clock). Days older than 30 are deleted; closed days are not compressed. Setup > Download the recordings gives them all in a zip (`/api/log.zip`, or `/api/log.zip?day=2026-11-26` for one day); it is slow over WiFi, about 11 MB per day of sailing, and the black box pauses during the download. `log` on the serial port shows its state.
 
+## NMEA 2000 instruments and AIS (optional)
+
+An ESP32 with a CAN transceiver, the **NMEA 2000 bridge** (repository [Esp-Now](https://github.com/digitalimpresys/Esp-Now), folder `ponte-nmea2000`, image `ponte-n2k-espnow.bin` on the flasher page), listens to the boat's NMEA 2000 network without transmitting and broadcasts over ESP-NOW, on the same channel as the Giroscopio Esp-Now, the instruments once a second and the AIS ships as they arrive. The node needs no setting: when the bridge is heard, `/api/state` has
+
+- `n2k`: `{"ok":true,"age":0,"rate":45,"depth":12.7,"stw":5.20,"aws":14.2,"awa":42,"tws":10.1,"twa":61,"twd":301,"twdMag":false,"waterTemp":17.5,"airTemp":21.0,"pressure":1013.2,"battery":12.60}` in knots, degrees, metres, °C, hPa and volts, only the values heard in the last ten seconds; `null` if the bridge was never heard. `depth` already includes the transducer offset (from the waterline or under the keel, as the instruments show it). When the bridge sends no true wind direction (no heading on the network) the node adds the true wind angle to its own heading: the compass (magnetic, `twdMag` true) or the GPS course.
+- `ais`: the ships, `{"mmsi","name","call","shipType","cls":"A"|"B","len","beam","lat","lon","sog","cog","hdg","age","stale","dist","brg","cpaValid","cpa","tcpa","alarm","muted"}` (sog, cog, hdg `null` when not available). AIS ships have the same collision alarm as LoRa boats (same profile, Silence button, OLED and buzzer); at most 40, the one heard least recently makes room.
+
+Like the compass, the bridge is heard only while the node's radio is on channel 1, that is with the node's own network (not while it is joined to the boat WiFi). Serial command `n2k`: bridge status, AIS counters and the values.
+
 ## Buzzer
 
 An optional buzzer on **pin 2** (pin 3 on the V4, pin 13 on the V2) gives the collision alarm a voice that does not need the phone: three beeps every three seconds while a node is on a collision course, and two beeps when a message comes in. The pin gives a 2.7 kHz square wave at 3.3 V: a passive piezo buzzer goes straight between the pin and GND; anything that takes more than a few milliamps needs a transistor. It follows the "alarm sound" setting, and the Silence button of the web app quiets it for a minute. On the serial port, `beep` gives three beeps and `sd` lists what is on the card.
