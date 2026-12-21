@@ -34,7 +34,9 @@ static lv_obj_t *pages[PAGES], *navBtn[PAGES], *navBar;
 static lv_obj_t *lblClock, *lblFoot;
 static lv_obj_t *pillLora, *pillGps, *pillImu, *pillSd;
 static lv_obj_t *valSog, *valCog, *valHdg, *valRoll, *valRot, *valLora, *subLora, *valLat, *valLon, *subPos;
-static lv_obj_t *boatTable, *boatEmpty;
+static lv_obj_t *boatTable, *boatEmpty, *boatDlg;
+static target_t boatShown[MAX_TARGETS];
+static int boatShownN = 0;
 static lv_obj_t *alarmBar, *alarmText;
 static lv_obj_t *mobBtn, *mobBar, *mobText;
 static int32_t mobMoved = 0;
@@ -46,6 +48,8 @@ static char chatToNames[MAX_TARGETS + 1][NAV_NAME_LEN];
 static int chatToCount = 0;
 static chat_msg_t chatBuf[30];
 static target_t tgt[MAX_TARGETS];
+static void show_page(int p);
+static void chat_select(uint32_t id, const char* name);
 
 // lv_label_set_text_fmt goes through LVGL's own printf, which may lack floats: use the C library
 static void label_fmt(lv_obj_t* l, const char* fmt, ...) {
@@ -210,6 +214,71 @@ static void build_instruments(lv_obj_t* parent) {
   lv_obj_align(subPos, LV_ALIGN_TOP_RIGHT, 0, 4);
 }
 
+
+// ---------- one boat: alarm off for it, write to it ----------
+static uint32_t boatDlgId;
+static char boatDlgName[NAV_NAME_LEN];
+
+static void boat_dlg_close(lv_event_t* e) {
+  if(boatDlg) lv_obj_delete_async(boatDlg);
+  boatDlg = NULL;
+}
+static void boat_dlg_quiet(lv_event_t* e) {
+  bool on = (bool)(intptr_t)lv_event_get_user_data(e);
+  traffic_set_quiet(boatDlgId, on);
+  boat_dlg_close(e);
+}
+static void boat_dlg_chat(lv_event_t* e) {
+  boat_dlg_close(e);
+  chat_select(boatDlgId, boatDlgName);
+  show_page(PAGE_CHAT);
+}
+static lv_obj_t* dlg_button(lv_obj_t* parent, const char* t, uint32_t color, lv_event_cb_t cb, void* ud) {
+  lv_obj_t* b = lv_button_create(parent);
+  lv_obj_set_size(b, LV_PCT(100), 76);
+  lv_obj_set_style_radius(b, 14, 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+  lv_obj_center(text(b, t, &lv_font_montserrat_28, C_TEXT));
+  return b;
+}
+static void boat_dialog(const target_t* t) {
+  if(boatDlg) lv_obj_delete(boatDlg);
+  boatDlgId = t->id;
+  strncpy(boatDlgName, t->name, sizeof(boatDlgName) - 1);
+  boatDlgName[sizeof(boatDlgName) - 1] = 0;
+  boatDlg = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(boatDlg);
+  lv_obj_set_size(boatDlg, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(boatDlg, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(boatDlg, LV_OPA_60, 0);
+  lv_obj_add_flag(boatDlg, LV_OBJ_FLAG_CLICKABLE);  // nothing underneath gets the touches
+  lv_obj_t* c = lv_obj_create(boatDlg);
+  lv_obj_set_size(c, LV_PCT(80), LV_SIZE_CONTENT);
+  lv_obj_center(c);
+  lv_obj_set_style_bg_color(c, lv_color_hex(C_BG), 0);
+  lv_obj_set_style_border_color(c, lv_color_hex(C_LINE), 0);
+  lv_obj_set_style_radius(c, 18, 0);
+  lv_obj_set_style_pad_all(c, 24, 0);
+  lv_obj_set_style_pad_row(c, 16, 0);
+  lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+  lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+  char h[64];
+  snprintf(h, sizeof(h), "%s%s", t->ais ? "AIS " : "", t->name);
+  text(c, h, &lv_font_montserrat_28, C_TEXT);
+  if(t->quiet) text(c, "Allarme spento per questa barca", &lv_font_montserrat_20, C_WARN);
+  if(t->quiet) dlg_button(c, "Riattiva allarme", C_OK, boat_dlg_quiet, (void*)(intptr_t)false);
+  else dlg_button(c, "Spegni allarme per questa barca", C_ALARM, boat_dlg_quiet, (void*)(intptr_t)true);
+  if(!t->ais) dlg_button(c, "Scrivi messaggio", C_LINE, boat_dlg_chat, NULL);
+  dlg_button(c, "Chiudi", C_TILE, boat_dlg_close, NULL);
+}
+static void boat_row_click(lv_event_t* e) {
+  uint32_t row, col;
+  lv_table_get_selected_cell(boatTable, &row, &col);
+  if(row == LV_TABLE_CELL_NONE || row == 0 || (int)row > boatShownN) return;
+  boat_dialog(&boatShown[row - 1]);
+}
+
 static void build_boats(lv_obj_t* parent) {
   lv_obj_set_style_pad_all(parent, 16, 0);
   boatTable = lv_table_create(parent);
@@ -230,6 +299,7 @@ static void build_boats(lv_obj_t* parent) {
     lv_table_set_cell_value(boatTable, 0, c, head[c]);
   }
   lv_table_set_row_count(boatTable, 1);
+  lv_obj_add_event_cb(boatTable, boat_row_click, LV_EVENT_VALUE_CHANGED, NULL);
   boatEmpty = text(parent, "Nessuna barca ricevuta in LoRa", &lv_font_montserrat_28, C_DIM);
   lv_obj_center(boatEmpty);
 }
@@ -248,14 +318,16 @@ static const char* status_text(const chat_msg_t* m) {
   }
 }
 
-static int chatSel = 0;
 static lv_obj_t* chatPeople;
+static uint32_t chatSelId;
+static char chatSelName[NAV_NAME_LEN];
+static bool chatRedraw;
 
 static void chat_send_click(lv_event_t* e) {
   const char* t = lv_textarea_get_text(chatTa);
   if(!t || !*t) return;
-  int sel = chatSel < chatToCount ? chatSel : 0;
-  chat_send(chatToIds[sel], chatToNames[sel], t);
+  // to the boat chosen on the left, by its id ("A tutti" is id 0)
+  chat_send(chatSelId, chatSelId ? chatSelName : "", t);
   lv_textarea_set_text(chatTa, "");
   kb_close();
   chatShownStamp = 0xFFFFFFFF;
@@ -278,9 +350,14 @@ static void chat_people_draw(void) {
     lv_obj_t* b = lv_button_create(chatPeople);
     lv_obj_set_size(b, LV_PCT(100), 64);
     lv_obj_set_style_radius(b, 12, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(i == chatSel ? C_OK : C_TILE), 0);
+    bool sel = chatToIds[i] == chatSelId;
+    lv_obj_set_style_bg_color(b, lv_color_hex(sel ? C_OK : C_TILE), 0);
     lv_obj_add_flag(b, LV_OBJ_FLAG_EVENT_BUBBLE);  // the click reaches the list
-    lv_obj_t* l = text(b, i == 0 ? "A tutti" : chatToNames[i], &lv_font_montserrat_20, i == chatSel ? C_BG : C_TEXT);
+    char nm[NAV_NAME_LEN + 12];
+    if(i == 0) strcpy(nm, "A tutti");
+    else if(chatToNames[i][0]) snprintf(nm, sizeof(nm), "%s", chatToNames[i]);
+    else snprintf(nm, sizeof(nm), "%08lX", (unsigned long)chatToIds[i]);
+    lv_obj_t* l = text(b, nm, &lv_font_montserrat_20, sel ? C_BG : C_TEXT);
     lv_obj_center(l);
     lv_obj_set_user_data(b, (void*)(intptr_t)i);
   }
@@ -289,7 +366,9 @@ static void chat_people_draw(void) {
 static void chat_person_click(lv_event_t* e) {
   lv_obj_t* b = lv_event_get_target(e);
   if(lv_obj_get_parent(b) != chatPeople) return;
-  chatSel = (int)(intptr_t)lv_obj_get_user_data(b);
+  int i = (int)(intptr_t)lv_obj_get_user_data(b);
+  if(i < 0 || i >= chatToCount) return;
+  chat_select(chatToIds[i], chatToNames[i]);
   chat_people_draw();
 }
 
@@ -338,32 +417,57 @@ static void build_chat(lv_obj_t* parent) {
   chatToCount = 1;
   chatToIds[0] = 0;
   strcpy(chatToNames[0], "");
-  chatSel = 0;
   chat_people_draw();
   chatShownStamp = 0xFFFFFFFF;
 }
 
-// Recipients: everybody, then the boats heard now; the chosen one stays chosen while it is heard
+// Recipients: everybody, then the LoRa boats heard now and whoever wrote to us. The list keeps its order (new
+// ones at the end) and is redrawn only when someone comes or goes, so a touch on a name is never lost to a
+// redraw; the chosen boat stays chosen even when it is not heard for a while, so a message meant for one
+// boat never goes to everybody by itself.
+static void chat_select(uint32_t id, const char* name) {
+  chatSelId = id;
+  strncpy(chatSelName, name ? name : "", sizeof(chatSelName) - 1);
+  chatSelName[sizeof(chatSelName) - 1] = 0;
+  chatRedraw = true;  // the highlight moves at the next refresh of the chat page
+}
+
 static void chat_update_recipients(int n) {
-  int lora = 0;
-  for(int i = 0; i < n; i++) if(!tgt[i].ais) lora++;
-  bool same = chatToCount == lora + 1;
-  for(int i = 0, k = 1; same && i < n; i++) {
-    if(tgt[i].ais) continue;
-    same = chatToIds[k] == tgt[i].id && !strcmp(chatToNames[k], tgt[i].name);
-    k++;
+  uint32_t ids[MAX_TARGETS + 1];
+  char names[MAX_TARGETS + 1][NAV_NAME_LEN];
+  int k = 1;
+  ids[0] = 0;
+  names[0][0] = 0;
+  #define ADD_PEER(pid, pname) do { \
+    uint32_t _id = (pid); int _j = 1; \
+    if(!_id || k > MAX_TARGETS) break; \
+    while(_j < k && ids[_j] != _id) _j++; \
+    if(_j < k) { if((pname)[0]) strncpy(names[_j], (pname), NAV_NAME_LEN - 1); break; } \
+    ids[k] = _id; strncpy(names[k], (pname), NAV_NAME_LEN - 1); names[k][NAV_NAME_LEN - 1] = 0; k++; \
+  } while(0)
+  int nm = chat_copy(chatBuf, 30);
+  // who is still there, in the order already shown
+  for(int j = 1; j < chatToCount; j++) {
+    uint32_t id = chatToIds[j];
+    bool keep = id == chatSelId;
+    for(int i = 0; i < n && !keep; i++) keep = !tgt[i].ais && tgt[i].id == id;
+    for(int i = 0; i < nm && !keep; i++) keep = !chatBuf[i].toAll && chatBuf[i].peer == id;
+    if(keep) ADD_PEER(id, chatToNames[j]);
   }
-  if(same) return;
-  uint32_t selId = chatToIds[chatSel < chatToCount ? chatSel : 0];
-  chatToCount = 1;
-  chatSel = 0;
-  for(int i = 0; i < n && chatToCount <= MAX_TARGETS; i++) {
-    if(tgt[i].ais) continue;  // AIS ships do not get our chat
-    chatToIds[chatToCount] = tgt[i].id;
-    strcpy(chatToNames[chatToCount], tgt[i].name);
-    if(selId && tgt[i].id == selId) chatSel = chatToCount;
-    chatToCount++;
-  }
+  if(chatSelId) ADD_PEER(chatSelId, chatSelName);
+  for(int i = 0; i < n; i++) if(!tgt[i].ais) ADD_PEER(tgt[i].id, tgt[i].name);  // AIS ships do not get our chat
+  for(int i = nm - 1; i >= 0; i--) if(!chatBuf[i].toAll) ADD_PEER(chatBuf[i].peer, chatBuf[i].peerName);
+  #undef ADD_PEER
+  // names from the boats heard now
+  for(int j = 1; j < k; j++)
+    for(int i = 0; i < n; i++) if(!tgt[i].ais && tgt[i].id == ids[j] && tgt[i].name[0]) memcpy(names[j], tgt[i].name, NAV_NAME_LEN);
+  bool same = k == chatToCount;
+  for(int j = 0; same && j < k; j++) same = ids[j] == chatToIds[j] && !strcmp(names[j], chatToNames[j]);
+  if(same && !chatRedraw) return;
+  chatRedraw = false;
+  memcpy(chatToIds, ids, sizeof(ids[0]) * k);
+  memcpy(chatToNames, names, sizeof(names[0]) * k);
+  chatToCount = k;
   chat_people_draw();
 }
 
@@ -941,19 +1045,21 @@ static void refresh_instruments(const nav_state_t* s, int64_t now) {
 
 static void refresh_boats(int nAll, const nav_state_t* s) {
   // The boats the LoRa / AIS buttons of the radar let through; alarming ones always
-  static target_t shown[MAX_TARGETS];
+  target_t* shown = boatShown;
   nav_settings_t cfg = settings_get();
   int n = 0;
   for(int i = 0; i < nAll; i++) {
     if((tgt[i].alarm && !tgt[i].muted) || (tgt[i].ais ? cfg.showAis : cfg.showLora)) shown[n++] = tgt[i];
   }
+  boatShownN = n;
   if(n) lv_obj_add_flag(boatEmpty, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_clear_flag(boatEmpty, LV_OBJ_FLAG_HIDDEN);
   lv_table_set_row_count(boatTable, n + 1);
   for(int i = 0; i < n; i++) {
     const target_t* t = &shown[i];
-    char b[48];
-    snprintf(b, sizeof(b), "%s%s%s%s", t->alarm && !t->muted ? "! " : "", t->ais ? "AIS " : "", t->name, t->stale ? " (vecchio)" : "");
+    char b[80];
+    snprintf(b, sizeof(b), "%s%s%s%s%s", t->alarm && !t->muted ? "! " : "", t->ais ? "AIS " : "", t->name, t->stale ? " (vecchio)" : "",
+             t->quiet ? " (allarme spento)" : "");
     lv_table_set_cell_value(boatTable, i + 1, 0, b);
     if(s->gpsFix) {
       snprintf(b, sizeof(b), "%.2f", t->distNm); lv_table_set_cell_value(boatTable, i + 1, 1, b);

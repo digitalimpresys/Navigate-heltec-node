@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-#define NAV_VERSION "0.10.0-p4"
+#define NAV_VERSION "0.10.1-p4"
 
 typedef struct {
   // Modem (Heltec V4 with the Navigate Core modem firmware, on the UART)
@@ -113,13 +113,13 @@ typedef struct {
   float cog, sog;
   int64_t lastUs;
   int rssi;
-  bool cpaValid, alarm, muted;
+  bool cpaValid, alarm, muted, quiet;  // quiet: alarm switched off for this boat (until power-off)
   double cpaNm, tcpaS, distNm, brg;
 } target_t;
 void traffic_start(void);
 void traffic_rx(const char* hex, int rssi);      // an RX line from the modem
 void traffic_tx_result(bool ok);                 // TXOK / TXERR / BUSY / DUTY from the modem
-int traffic_copy(target_t* out, int max);        // the current targets, worst alarm first
+int traffic_copy(target_t* out, int max);        // the current targets, sounding alarms first, then silenced ones
 void traffic_mute_alarms(void);                  // silence the alarms of the boats now alarming, 10 minutes
 void traffic_unmute_all(void);
 void traffic_set_quiet(uint32_t id, bool on);    // a boat that never sounds the alarm (until power-off), as on the Heltec

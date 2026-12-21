@@ -463,6 +463,12 @@ void traffic_set_quiet(uint32_t id, bool on) {
   xSemaphoreTake(lock, portMAX_DELAY);
   if(on && !is_quiet(id) && quietN < QUIET_MAX) quietIds[quietN++] = id;
   if(!on) for(int i = 0; i < quietN; i++) if(quietIds[i] == id) { quietIds[i] = quietIds[--quietN]; break; }
+  // At once, not at the next update: the banner and the sound stop now
+  for(int i = 0; i < MAX_TARGETS; i++) {
+    if(!slots[i].used || slots[i].t.id != id) continue;
+    slots[i].t.quiet = is_quiet(id);
+    if(slots[i].t.quiet) slots[i].t.alarm = false;
+  }
   xSemaphoreGive(lock);
 }
 int traffic_quiet_list(uint32_t* out, int max) {
@@ -497,6 +503,7 @@ static void update_target(slot_t* sl, const nav_state_t* s, float ownHdg, const 
   t->alarm = false;
   t->stale = now - t->lastUs > sl->staleUs;
   t->muted = sl->mutedUntil && now < sl->mutedUntil;
+  t->quiet = is_quiet(t->id);
   if(!s->gpsFix) return;
   const double KN = 0.514444, D2R = M_PI / 180.0;
   double age = (now - t->lastUs) / 1e6;
@@ -518,7 +525,7 @@ static void update_target(slot_t* sl, const nav_state_t* s, float ownHdg, const 
   t->cpaValid = true;
   t->tcpaS = tcpa;
   t->cpaNm = hypot(rx + vx * tcpa, ry + vy * tcpa) / 1852.0;
-  t->alarm = !is_quiet(t->id) && (cfg->alarmRangeNm == 0 || t->distNm <= cfg->alarmRangeNm) && t->cpaNm <= settings_alarm_cpa(cfg) &&
+  t->alarm = !t->quiet && (cfg->alarmRangeNm == 0 || t->distNm <= cfg->alarmRangeNm) && t->cpaNm <= settings_alarm_cpa(cfg) &&
              t->tcpaS <= settings_alarm_tcpa_min(cfg) * 60.0;
 }
 
@@ -578,8 +585,11 @@ static void traffic_task(void* arg) {
 
 static int cmp_targets(const void* a, const void* b) {
   const target_t *x = a, *y = b;
-  if(x->alarm != y->alarm) return x->alarm ? -1 : 1;
-  if(x->alarm) return x->tcpaS < y->tcpaS ? -1 : 1;
+  // Sounding alarms first, then the silenced ones: the banner shows the first, so a silenced boat must not
+  // hide another one that is still sounding
+  int ax = x->alarm ? (x->muted ? 1 : 2) : 0, ay = y->alarm ? (y->muted ? 1 : 2) : 0;
+  if(ax != ay) return ax > ay ? -1 : 1;
+  if(ax) return x->tcpaS < y->tcpaS ? -1 : (x->tcpaS > y->tcpaS ? 1 : 0);
   return x->distNm < y->distNm ? -1 : (x->distNm > y->distNm ? 1 : 0);
 }
 
