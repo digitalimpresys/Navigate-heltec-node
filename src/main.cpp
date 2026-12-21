@@ -29,10 +29,11 @@
 #include "nav_stima.h"
 #include "nav_bno08x.h"
 #include "nav_imu.h"
+#include "nav_n2k.h"
 #include "nav_blackbox.h"
 #include "web_page.h"
 
-#define FIRMWARE_VERSION "0.14.0"
+#define FIRMWARE_VERSION "0.15.0"
 
 // Three boards: the Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262 radio), the newer V4 (ESP32-S3, SX1262 with a
 // power amplifier, GPS connector on the board, USB straight to the ESP32-S3) and the older V2 (ESP32, SX1276).
@@ -191,6 +192,22 @@ struct Target {
   double cpaNm = 0, tcpaS = 0, distNm = 0, brg = 0;
 };
 
+// An AIS ship from the NMEA 2000 bridge (nav_n2k.h, nav_ais.h): the same approach and alarm as a LoRa boat
+// (id = MMSI), with the AIS data on top. Kept apart from the LoRa boats: no messages, no relay.
+#define MAX_AIS 40
+#define AIS_STALE_MS 210000UL    // class A at anchor and class B report every three minutes
+#define AIS_EXPIRE_MS 600000UL
+struct AisTarget : Target {
+  char aisName[21] = "", callsign[8] = "";
+  uint8_t shipType = 0;
+  bool classB = false, hasPos = false;
+  float hdg = NAN;
+  bool sogValid = false, cogValid = false;
+  uint16_t length = 0, beam = 0;
+};
+std::vector<AisTarget> aisTargets;
+uint32_t aisMessages = 0;
+
 Config config;
 Preferences prefs;
 WebServer server(80);
@@ -217,7 +234,7 @@ bool courseKnown = false;
 bool alarmActive = false;
 bool alarmMuted = false;   // every boat in alarm has been silenced
 #define ALARM_MUTE_MS 600000UL // a silenced boat stays quiet for ten minutes
-char alarmName[BOAT_NAME_LEN] = "";
+char alarmName[21] = "";   // a LoRa name (11 characters) or an AIS one (20)
 String apSsid, hostName;
 bool wifiOff = false, oledOn = false;
 // Kept through the sleep of a buoy: packet number (the other nodes use it to tell copies apart), GPS speed
@@ -696,9 +713,68 @@ void updateTraffic() {
     if(t.alarm && !t.mutedUntil) allMuted = false;
     if(t.alarm && (!worst || t.tcpaS < worst->tcpaS)) worst = &t;
   }
+  const char* worstName = worst ? worst->name : "";
+  // AIS ships: same approach and alarm
+  for(auto it = aisTargets.begin(); it != aisTargets.end(); ) {
+    if(millis() - it->lastSeen > it->expireMs) it = aisTargets.erase(it);
+    else ++it;
+  }
+  for(auto& t : aisTargets) {
+    if(!t.hasPos) continue;
+    updateTarget(t);
+    if(t.mutedUntil && (long)(t.mutedUntil - millis()) <= 0) t.mutedUntil = 0;
+    if(t.alarm && !t.mutedUntil) allMuted = false;
+    if(t.alarm && (!worst || t.tcpaS < worst->tcpaS)) {
+      worst = &t;
+      worstName = t.aisName[0] ? t.aisName : t.name;
+    }
+  }
   alarmActive = worst != nullptr;
   alarmMuted = alarmActive && allMuted;
-  if(worst) strcpy(alarmName, worst->name);
+  if(worst) strlcpy(alarmName, worstName, sizeof(alarmName));
+}
+
+// A decoded AIS message (nav_n2k.h calls it from the loop): adds or updates the ship
+static void aisReceived(const AisMsg& m) {
+  aisMessages++;
+  AisTarget* t = nullptr;
+  for(auto& a : aisTargets) if(a.id == m.mmsi) { t = &a; break; }
+  if(!t) {
+    if(!m.hasPos && !m.hasName && !m.hasStatic) return;
+    if((int)aisTargets.size() >= MAX_AIS) {
+      // Full: the ship heard least recently makes room
+      auto oldest = aisTargets.begin();
+      for(auto it = aisTargets.begin(); it != aisTargets.end(); ++it) if(it->lastSeen < oldest->lastSeen) oldest = it;
+      aisTargets.erase(oldest);
+    }
+    aisTargets.emplace_back();
+    t = &aisTargets.back();
+    t->id = m.mmsi;
+    snprintf(t->name, sizeof(t->name), "%lu", (unsigned long)m.mmsi);
+    t->staleMs = AIS_STALE_MS;
+    t->expireMs = AIS_EXPIRE_MS;
+    t->lastSeen = millis();   // a ship known only by its static data expires like the others
+  }
+  if(m.classB) t->classB = true;
+  if(m.hasName) { strlcpy(t->aisName, m.name, sizeof(t->aisName)); sanitizeName(t->aisName); }
+  if(m.callsign[0]) { strlcpy(t->callsign, m.callsign, sizeof(t->callsign)); sanitizeName(t->callsign); }
+  if(m.hasStatic) {
+    t->shipType = m.shipType;
+    if(m.length) t->length = m.length;
+    if(m.beam) t->beam = m.beam;
+  }
+  if(m.hasPos) {
+    t->hasPos = true;
+    t->lat = m.lat;
+    t->lon = m.lon;
+    t->sogValid = !isnan(m.sog);
+    t->cogValid = !isnan(m.cog);
+    t->sog = t->sogValid ? m.sog : 0;
+    t->cog = t->cogValid ? m.cog : (isnan(m.hdg) ? 0 : m.hdg);   // for the approach: the heading if there is no course
+    t->hdg = m.hdg;
+    t->lastSeen = millis();
+    updateTarget(*t);
+  }
 }
 
 // ============================================
@@ -1292,9 +1368,72 @@ void handlePostConfig() {
   }
 }
 
+// NMEA 2000 instruments from the bridge (nav_n2k.h), in the node's units: knots, degrees, metres, °C, hPa,
+// volts. Only the values heard in the last ten seconds; null if the bridge has never been heard.
+String n2kJson() {
+  if(!n2kHeard()) return "null";
+  String j;
+  j.reserve(320);
+  char b[48];
+  snprintf(b, sizeof(b), "{\"ok\":%s,\"age\":%lu,\"rate\":%lu", n2kAlive() ? "true" : "false",
+           (millis() - n2k.lastMs) / 1000, (unsigned long)n2k.rate);
+  j += b;
+  auto add = [&](const char* k, const N2kVal& x, int dec) {
+    if(!n2kFresh(x)) return;
+    snprintf(b, sizeof(b), ",\"%s\":%.*f", k, dec, x.v);
+    j += b;
+  };
+  add("depth", n2k.depth, 1);
+  add("stw", n2k.stw, 2);
+  add("aws", n2k.aws, 1);
+  add("awa", n2k.awa, 0);
+  add("tws", n2k.tws, 1);
+  add("twa", n2k.twa, 0);
+  // True wind direction: from the bridge, or the true wind angle plus the node's own heading
+  // (compass when there is one, magnetic; else the GPS course, true)
+  if(n2kFresh(n2k.twd)) {
+    add("twd", n2k.twd, 0);
+    j += n2k.twdMag ? ",\"twdMag\":true" : ",\"twdMag\":false";
+  } else if(n2kFresh(n2k.twa) && (attFresh() || courseKnown)) {
+    float h = attFresh() ? att.hdg : heading();
+    snprintf(b, sizeof(b), ",\"twd\":%.0f,\"twdMag\":%s", stima::pmod(h + n2k.twa.v, 360.0), attFresh() ? "true" : "false");
+    j += b;
+  }
+  add("waterTemp", n2k.waterTemp, 1);
+  add("airTemp", n2k.airTemp, 1);
+  add("pressure", n2k.pressure, 1);
+  add("battery", n2k.battery, 2);
+  j += "}";
+  return j;
+}
+
+// AIS ships with a position: distance, bearing and approach as for the LoRa boats
+void aisJson(String& json) {
+  json += "[";
+  bool first = true;
+  char buf[400];
+  for(const auto& t : aisTargets) {
+    if(!t.hasPos) continue;
+    char hdg[8], sog[12], cog[12];
+    if(isnan(t.hdg)) strcpy(hdg, "null"); else snprintf(hdg, sizeof(hdg), "%.0f", t.hdg);
+    if(t.sogValid) snprintf(sog, sizeof(sog), "%.1f", t.sog); else strcpy(sog, "null");
+    if(t.cogValid) snprintf(cog, sizeof(cog), "%.1f", t.cog); else strcpy(cog, "null");
+    snprintf(buf, sizeof(buf),
+      "%s{\"mmsi\":%lu,\"name\":\"%s\",\"call\":\"%s\",\"shipType\":%u,\"cls\":\"%s\",\"len\":%u,\"beam\":%u,"
+      "\"lat\":%.6f,\"lon\":%.6f,\"sog\":%s,\"cog\":%s,\"hdg\":%s,\"age\":%lu,\"stale\":%s,\"dist\":%.3f,\"brg\":%.0f,"
+      "\"cpaValid\":%s,\"cpa\":%.3f,\"tcpa\":%.0f,\"alarm\":%s,\"muted\":%s}",
+      first ? "" : ",", (unsigned long)t.id, t.aisName, t.callsign, t.shipType, t.classB ? "B" : "A", t.length, t.beam,
+      t.lat, t.lon, sog, cog, hdg, (millis() - t.lastSeen) / 1000, millis() - t.lastSeen > t.staleMs ? "true" : "false",
+      t.distNm, t.brg, t.cpaValid ? "true" : "false", t.cpaNm, t.tcpaS, t.alarm ? "true" : "false", t.mutedUntil ? "true" : "false");
+    json += buf;
+    first = false;
+  }
+  json += "]";
+}
+
 void handleState() {
   String json;
-  json.reserve(1100 + targets.size() * 260);
+  json.reserve(1500 + targets.size() * 260 + aisTargets.size() * 300);
   char buf[320];
 
   bool fix = gpsFix();
@@ -1333,7 +1472,9 @@ void handleState() {
   json += buf;
   json.remove(json.length() - 1);
   json += ",\"msgStamp\":" + String(msgStamp()) + ",\"quiet\":" + quietJson() + ",\"track\":" + trackStateJson() + ",\"anchor\":" + anchorJson() +
-          ",\"dr\":" + drJson() + ",\"log\":" + boxJson() + ",\"att\":" + attJson() + "}";
+          ",\"dr\":" + drJson() + ",\"log\":" + boxJson() + ",\"att\":" + attJson() + ",\"n2k\":" + n2kJson() + ",\"ais\":";
+  aisJson(json);
+  json += "}";
   sendJson(json);
 }
 
@@ -1768,6 +1909,10 @@ void webPostMute() {
     if(!on) t.mutedUntil = 0;
     else if(t.alarm) t.mutedUntil = (millis() + ALARM_MUTE_MS) | 1;
   }
+  for(auto& t : aisTargets) {
+    if(!on) t.mutedUntil = 0;
+    else if(t.alarm) t.mutedUntil = (millis() + ALARM_MUTE_MS) | 1;
+  }
   if(on) { alarmMuted = alarmActive; beepsLeft = 0; } else alarmMuted = false;
   sendJson("{\"ok\":true}");
 }
@@ -1904,6 +2049,12 @@ void handleSerial() {
       prefs.begin("imu", false); prefs.putFloat("off", imuOffset); prefs.end();
       Serial.printf("Compass: offset %.1f degrees\n", imuOffset);
     }
+    if(line == "n2k") {
+      Serial.printf("NMEA 2000 bridge: %s, %lu packets, %lu bad, %lu msg/s at the bridge; AIS %lu sentences, %lu messages, %lu bad, %d ships\n",
+        n2kHeard() ? (n2kAlive() ? "ok" : "lost") : "not heard", (unsigned long)n2k.packets, (unsigned long)n2k.bad, (unsigned long)n2k.rate,
+        (unsigned long)aisDecoder.sentences, (unsigned long)aisDecoder.messages, (unsigned long)aisDecoder.bad, (int)aisTargets.size());
+      Serial.printf("  %s\n", n2kJson().c_str());
+    }
     if(line == "dr") Serial.printf("Dead reckoning: %s\n", drJson().c_str());
     if(line == "log") Serial.printf("Black box: %s, clock %s\n", boxJson().c_str(), clockOk ? "from GPS" : "not yet (no GPS date)");
     if(line == "beep") { beepsLeft = 3; beepNext = millis(); Serial.println("Buzzer: three beeps"); }
@@ -1976,6 +2127,7 @@ void setup() {
 #endif
 
   loadAnchor();
+  n2kBegin();
   initImu();
 #ifdef HAS_BOX
   if(sdOk) boxScan();
@@ -1998,6 +2150,7 @@ void loop() {
   handleSerial();
   checkAnchor();
   imuLoop();
+  n2kLoop();
   handleStima();
   handleButton();
   handleBuzzer();

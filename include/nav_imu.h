@@ -68,6 +68,7 @@ static int imuFields(char* s, char** f, int maxFields) {
 
 // Parses one sentence into d; returns true if it carried a heading
 static bool imuParseSentence(char* line, ImuData& d) {
+  if(*line != '$') return false;   // e.g. !AIVDM from the NMEA 2000 bridge: not ours, not a bad checksum
   if(!imuChecksumOk(line)) { d.badChecksum++; return false; }
   char* f[16];
   int n = imuFields(line, f, 16);
@@ -102,6 +103,10 @@ static bool imuParseSentence(char* line, ImuData& d) {
   return false;
 }
 
+// Other ESP-NOW senders on the same channel (the NMEA 2000 bridge, nav_n2k.h): a packet without a heading is
+// handed to imuOtherPacket(), if the firmware has one. Weak: a firmware without it just ignores those packets.
+void imuOtherPacket(const uint8_t* data, int len) __attribute__((weak));
+
 // Called by the WiFi task for every ESP-NOW packet: parse a copy and store it under the lock
 static void imuOnRecv(const uint8_t* mac, const uint8_t* data, int len) {
   if(len <= 0) return;
@@ -118,7 +123,10 @@ static void imuOnRecv(const uint8_t* mac, const uint8_t* data, int len) {
   for(char* line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(nullptr, "\r\n", &save)) {
     if(imuParseSentence(line, d)) heading = true;
   }
-  if(!heading) return;
+  if(!heading) {
+    if(imuOtherPacket) imuOtherPacket(data, len);
+    return;
+  }
   d.lastMs = millis();
   if(d.lastMs == 0) d.lastMs = 1;
   d.packets++;
