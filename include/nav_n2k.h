@@ -52,14 +52,16 @@ static void n2kBegin() {
   if(!n2kQueue) n2kQueue = xQueueCreate(10, sizeof(N2kPacket));
 }
 
-static bool n2kFresh(const N2kVal& x) { return x.ms && millis() - x.ms < N2K_FRESH_MS; }
+// Times are millis(), 0 = never; compared with a sign, so a value stored in this very millisecond is fresh
+static unsigned long n2kNow() { unsigned long t = millis(); return t ? t : 1; }
+static bool n2kFresh(const N2kVal& x) { return x.ms && (long)(millis() - x.ms) < (long)N2K_FRESH_MS; }
 static bool n2kHeard() { return n2k.lastMs != 0; }
-static bool n2kAlive() { return n2k.lastMs && millis() - n2k.lastMs < N2K_LOST_MS; }
+static bool n2kAlive() { return n2k.lastMs && (long)(millis() - n2k.lastMs) < (long)N2K_LOST_MS; }
 
 static void n2kSet(N2kVal& x, const char* s, float scale = 1) {
   if(!s || !*s) return;
   x.v = atof(s) * scale;
-  x.ms = millis() | 1;
+  x.ms = n2kNow();
 }
 
 static bool n2kChecksumOk(const char* s) {
@@ -95,7 +97,7 @@ static void n2kSentence(char* line) {
     if(!*f[1]) return;
     float off = n > 2 && *f[2] ? atof(f[2]) : 0;
     n2k.depth.v = atof(f[1]) + off;   // + offset: from the waterline; - offset: under the keel, as the instruments show it
-    n2k.depth.ms = millis() | 1;
+    n2k.depth.ms = n2kNow();
   } else if(strcmp(t, "VHW") == 0) {
     if(n > 5) n2kSet(n2k.stw, f[5]);
   } else if(strcmp(t, "MWV") == 0) {
@@ -142,7 +144,7 @@ static void n2kLoop() {
     }
     if(mine) {
       n2k.packets++;
-      n2k.lastMs = millis() | 1;
+      n2k.lastMs = n2kNow();
     }
   }
 }
