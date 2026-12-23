@@ -33,7 +33,7 @@
 #include "nav_blackbox.h"
 #include "web_page.h"
 
-#define FIRMWARE_VERSION "0.15.0"
+#define FIRMWARE_VERSION "0.15.1"
 
 // Three boards: the Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262 radio), the newer V4 (ESP32-S3, SX1262 with a
 // power amplifier, GPS connector on the board, USB straight to the ESP32-S3) and the older V2 (ESP32, SX1276).
@@ -1376,7 +1376,7 @@ String n2kJson() {
   j.reserve(320);
   char b[48];
   snprintf(b, sizeof(b), "{\"ok\":%s,\"age\":%lu,\"rate\":%lu", n2kAlive() ? "true" : "false",
-           (millis() - n2k.lastMs) / 1000, (unsigned long)n2k.rate);
+           (unsigned long)max(0L, (long)(millis() - n2k.lastMs)) / 1000, (unsigned long)n2k.rate);
   j += b;
   auto add = [&](const char* k, const N2kVal& x, int dec) {
     if(!n2kFresh(x)) return;
