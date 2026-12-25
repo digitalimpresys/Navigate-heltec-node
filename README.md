@@ -176,3 +176,13 @@ The differences are in the table at the top. On the V2 the GPS is optional (with
 ## Not done yet
 
 SD card tiles tested on real hardware, NMEA output for other navigation apps.
+
+## USB cable link
+
+An Android tablet or phone plugged into the node with a USB cable uses it without WiFi: the Navigate
+Core Junior app sends the same requests as over WiFi down the cable (`include/nav_cavo.h`, the same file
+as in the T-Deck firmware) and falls back to WiFi when the cable does not answer. WiFi and ESP-NOW
+(compass, instrument bridge) stay on. iPhone and iPad cannot use the cable and stay on WiFi. If the
+tablet does not power the board through a C-to-C cable (some Samsung tablets with the Heltec V3), use a
+USB-C to USB-A OTG adapter and a USB-A to USB-C cable. Since 0.16.0 the WiFi runs at 11 dBm without power
+saving, which keeps phones connected.
