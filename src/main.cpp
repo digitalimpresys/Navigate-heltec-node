@@ -2072,6 +2072,11 @@ void handleSerial() {
 }
 
 void setup() {
+#if !ARDUINO_USB_CDC_ON_BOOT
+  // The app over the USB cable can send a few KB at once (settings, routes): with the default 256 bytes the
+  // CP2102 serial would drop them while the loop is busy
+  Serial.setRxBufferSize(8192);
+#endif
   Serial.begin(115200);
   delay(300);
 
