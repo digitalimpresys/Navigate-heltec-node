@@ -10,6 +10,7 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include "nav_cavo.h"
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <LittleFS.h>
@@ -33,7 +34,7 @@
 #include "nav_blackbox.h"
 #include "web_page.h"
 
-#define FIRMWARE_VERSION "0.15.1"
+#define FIRMWARE_VERSION "0.16.0"
 
 // Three boards: the Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262 radio), the newer V4 (ESP32-S3, SX1262 with a
 // power amplifier, GPS connector on the board, USB straight to the ESP32-S3) and the older V2 (ESP32, SX1276).
@@ -210,7 +211,7 @@ uint32_t aisMessages = 0;
 
 Config config;
 Preferences prefs;
-WebServer server(80);
+NavWebServer server(80); // also answers over the USB cable (nav_cavo.h)
 #ifdef BOARD_HELTEC_V2
 SX1276 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO0, PIN_LORA_RST, PIN_LORA_DIO1);
 #else
@@ -1743,6 +1744,10 @@ void initWeb() {
   WiFi.persistent(false);
   WiFi.mode(WIFI_AP);
   WiFi.softAP(apSsid.c_str(), config.wifiPass);
+  // No power saving and less transmit power: at full power some boards (the T-Deck for sure, and the Heltec
+  // with its small antenna) drop the phones now and then. 11 dBm still covers the whole boat.
+  WiFi.setSleep(false);
+  WiFi.setTxPower(WIFI_POWER_11dBm);
   Serial.printf("WiFi network %s, open http://%s\n", apSsid.c_str(), WiFi.softAPIP().toString().c_str());
   if(config.net == NET_BOAT && config.staSsid[0]) startSta();
   MDNS.begin(hostName.c_str());
@@ -2006,6 +2011,8 @@ void handleSerial() {
   static String line;
   while(Serial.available()) {
     char c = Serial.read();
+    // A request from the app over the USB cable (nav_cavo.h)
+    if(c == 0x01 && line.length() == 0) { server.cavoRequest(Serial); continue; }
     if(c != '\n' && c != '\r') { if(line.length() < 40) line += c; continue; }
     bool changed = true;
     if(line.startsWith("set type ")) config.type = constrain(line.substring(9).toInt(), 0, 2);
