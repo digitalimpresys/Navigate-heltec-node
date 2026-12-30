@@ -167,6 +167,16 @@ input[type=text],input[type=password],select{background:#0a1017;border-radius:12
 #statStrip i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
 #statStrip i.w{background:var(--amber);box-shadow:0 0 10px var(--amber)}#statStrip i.b{background:var(--accent);box-shadow:0 0 10px var(--accent)}#statStrip i.r{background:var(--red);box-shadow:0 0 10px var(--red)}
 #statStrip span{font-size:12px;color:var(--dim);display:block}#statStrip b{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Instruments page */
+.ih{font-size:12px;font-weight:600;letter-spacing:.1em;color:var(--dim);margin:16px 2px 6px}
+.ig{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.it{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 14px;min-width:0}
+.it span{display:block;font-size:12px;color:var(--dim)}
+.it b{display:block;font-size:clamp(28px,8vw,40px);font-weight:300;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.15}
+.it b i{font-style:normal;font-size:14px;color:var(--dim);margin-left:5px}
+.it small{display:block;font-size:12px;color:var(--faint);min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it.off b{color:var(--faint)}
+.itNote{font-size:13px;color:var(--dim);margin:12px 2px}
 /* Chart: orientation, night chart, full screen */
 #mapBtns button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 #mapBtns{align-items:center}
@@ -214,7 +224,7 @@ body.mapFull #status,body.mapFull nav{display:none}
         <div><div id="pSog">--.-</div><div class="pUnit" data-i18n="knSog"></div></div>
         <div id="pHc"><div><span class="pL" data-i18n="hdgL"></span><b id="pHdg">---&deg;</b></div><div><span class="pL">COG</span><b id="pCog">---&deg;</b></div></div>
       </div>
-      <div class="segd"><button id="dRose" class="on" data-i18n="rose"></button><button id="dRadar" data-i18n="radar"></button></div>
+      <div class="segd"><button id="dRose" class="on" data-i18n="rose"></button><button id="dRadar" data-i18n="radar"></button><button id="dWind" data-i18n="wind"></button></div>
       <div id="pDialBox"><canvas id="dial"></canvas></div>
       <div id="pCards">
         <div class="mc" id="mcDest"><span class="mt" data-i18n="cDest"></span><b id="cDest">--</b><small id="cDestSub"></small></div>
@@ -236,6 +246,7 @@ body.mapFull #status,body.mapFull nav{display:none}
       <div id="mapInfo"></div>
       <div id="sheet"></div>
     </section>
+    <section class="page" id="pInstr"><div class="wrap"><h2 data-i18n="instr"></h2><div id="instrBody"></div></div></section>
     <section class="page" id="pCompass"><canvas id="compass"></canvas></section>
     <section class="page" id="pNearby"><div class="wrap"><h2 data-i18n="nearby"></h2><div id="nearbyList"></div></div></section>
     <section class="page" id="pChat"><div id="chat">
@@ -331,6 +342,7 @@ body.mapFull #status,body.mapFull nav{display:none}
   <nav id="nav">
     <button data-p="pPlancia" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg><span data-i18n="plancia"></span></button>
     <button data-p="pMap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-i18n="map"></span></button>
+    <button data-p="pInstr" id="navInstr" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V6M19 20v-10"/></svg><span data-i18n="instrN"></span></button>
     <button data-p="pNearby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-8"/><circle cx="12" cy="10" r="2"/><path d="M8 6a6 6 0 0 0 0 8M16 6a6 6 0 0 1 0 8M5 3a10 10 0 0 0 0 14M19 3a10 10 0 0 1 0 14"/></svg><span data-i18n="lora"></span></button>
     <button data-p="pChat" id="navChat" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="chat"></span><b class="badge" id="navBadge" style="display:none"></b></button>
     <button data-p="pWp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg><span data-i18n="dWp"></span></button>
@@ -1063,7 +1075,7 @@ function renderInfo() {
   $('info').innerHTML = rows.map(r => '<span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span>').join('');
 }
 function renderAll(fromPoll) {
-  renderStatus(); drawMap(); drawCompass(); renderPlancia(); drawDial(); renderStrip(); renderAlarms();
+  renderStatus(); drawMap(); drawCompass(); renderPlancia(); drawDial(); renderInstr(); renderStrip(); renderAlarms();
   if(fromPoll === true && fingerDown) return;
   if($('pNearby').classList.contains('on')) renderNearby();
   if($('pWp').classList.contains('on')) { renderWp(); renderRoutes(); renderTrack(); }
@@ -1244,8 +1256,8 @@ window.addEventListener('resize', renderAll);
 
 
 // ---------- Navigate Core Basic: the Plancia (first page), the status strip of Setup ----------
-Object.assign(I18N.en, {dWp:'Waypoints', plancia:'Helm', lora:'LoRa', knSog:'knots · SOG', hdgL:'HDG', rose:'Compass rose', radar:'LoRa radar', cDest:'Destination', cBoats:'LoRa boats', cAlarms:'Alarms', sNode:'Node', sGps:'GPS', sLora:'LoRa', sCompass:'Compass', sNone:'none active', sBoats:'boats', sFix:'3D fix', sNoFix:'no fix', sOnBoat:'boat WiFi', sOwnWifi:'own WiFi', nm:'nm', tapRange:'tap: range'});
-Object.assign(I18N.it, {dWp:'Waypoint', map:'Carta', plancia:'Plancia', lora:'LoRa', knSog:'nodi · SOG', hdgL:'PRUA', rose:'Rosa dei venti', radar:'Radar LoRa', cDest:'Destinazione', cBoats:'Barche LoRa', cAlarms:'Allarmi', sNode:'Nodo', sGps:'GPS', sLora:'LoRa', sCompass:'Bussola', sNone:'nessuno attivo', sBoats:'barche', sFix:'fix 3D', sNoFix:'nessun fix', sOnBoat:'WiFi di bordo', sOwnWifi:'WiFi del nodo', nm:'nm', tapRange:'tocca: portata'});
+Object.assign(I18N.en, {instr:'Instruments', instrN:'Instr', wind:'Wind', iSail:'SAILING', iOther:'OTHER', iDepth:'DEPTH', iStw:'SPEED THROUGH WATER', iSog:'SPEED OVER GROUND', iAws:'APPARENT WIND', iTws:'TRUE WIND', iHeel:'HEEL', iRot:'RATE OF TURN', iWt:'WATER TEMPERATURE', iAt:'AIR TEMPERATURE', iBaro:'PRESSURE', iBoatBat:'BOAT BATTERY', iNoN2k:'No NMEA 2000 bridge heard yet. The values appear when the bridge sends them to the node.', wStbd:'stbd', wPort:'port', wApp:'APP', wTrue:'TRUE', wNone:'no wind data', pitchL:'pitch', toStbd:'to starboard', toPort:'to port', dirL:'from', dWp:'Waypoints', plancia:'Helm', lora:'LoRa', knSog:'knots · SOG', hdgL:'HDG', rose:'Compass rose', radar:'LoRa radar', cDest:'Destination', cBoats:'LoRa boats', cAlarms:'Alarms', sNode:'Node', sGps:'GPS', sLora:'LoRa', sCompass:'Compass', sNone:'none active', sBoats:'boats', sFix:'3D fix', sNoFix:'no fix', sOnBoat:'boat WiFi', sOwnWifi:'own WiFi', nm:'nm', tapRange:'tap: range'});
+Object.assign(I18N.it, {instr:'Strumenti', instrN:'Strum', wind:'Vento', iSail:'VELA', iOther:'ALTRI', iDepth:'PROFONDITA\'', iStw:'VELOCITA\' ACQUA', iSog:'VELOCITA\' FONDO', iAws:'VENTO APPARENTE', iTws:'VENTO REALE', iHeel:'SBANDAMENTO', iRot:'ACCOSTATA', iWt:'TEMPERATURA ACQUA', iAt:'TEMPERATURA ARIA', iBaro:'PRESSIONE', iBoatBat:'BATTERIA DI BORDO', iNoN2k:'Il ponte NMEA 2000 non e\' ancora stato sentito. I valori compaiono quando il ponte li invia al nodo.', wStbd:'dritta', wPort:'sinistra', wApp:'APP', wTrue:'REALE', wNone:'nessun dato vento', pitchL:'beccheggio', toStbd:'a dritta', toPort:'a sinistra', dirL:'da', dWp:'Waypoint', map:'Carta', plancia:'Plancia', lora:'LoRa', knSog:'nodi · SOG', hdgL:'PRUA', rose:'Rosa dei venti', radar:'Radar LoRa', cDest:'Destinazione', cBoats:'Barche LoRa', cAlarms:'Allarmi', sNode:'Nodo', sGps:'GPS', sLora:'LoRa', sCompass:'Bussola', sNone:'nessuno attivo', sBoats:'barche', sFix:'fix 3D', sNoFix:'nessun fix', sOnBoat:'WiFi di bordo', sOwnWifi:'WiFi del nodo', nm:'nm', tapRange:'tocca: portata'});
 let dialMode = 'rose', radarIdx = 1;
 const RADAR_NM = [1, 2, 6, 12];
 // Heading as the compass module chooses it: the compass, else the GPS course, else the dead reckoning
@@ -1268,6 +1280,65 @@ function drawBoat(c, x, y, s, rot) {
   c.save(); c.scale(.72, .86); boatPath(c, s); c.fillStyle = '#b9875a'; c.fill(); c.restore();
   c.fillStyle = '#f3f6fa'; c.beginPath(); c.roundRect ? c.roundRect(-s * .22, -s * .25, s * .44, s * .62, s * .2) : c.rect(-s * .22, -s * .25, s * .44, s * .62); c.fill();
   c.restore();
+}
+// Wind dial: the boat seen from above, bow up. Starboard green, port red, as the sectors of a sailing instrument.
+function windSide(a) { a = ((a % 360) + 360) % 360; return Math.round(a > 180 ? 360 - a : a) + '\u00b0 ' + (a > 180 ? t('wPort') : t('wStbd')); }
+function drawWind(c, cx, cy, R) {
+  const n = st && st.n2k, has = n && typeof n.awa === 'number';
+  const arc = (a0, a1, col) => { c.strokeStyle = col; c.lineWidth = Math.max(6, R * .06); c.beginPath(); c.arc(cx, cy, R * .94, (a0 - 90) * D2R, (a1 - 90) * D2R); c.stroke(); };
+  arc(30, 150, '#2fd16b'); arc(210, 330, '#e5383b');
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for(let k = 0; k < 360; k += 10) {
+    const a = k * D2R, len = k % 30 === 0 ? R * .09 : R * .04, r1 = R * .88;
+    c.strokeStyle = k % 30 === 0 ? '#8fa3b8' : '#5b6f84'; c.lineWidth = k % 30 === 0 ? 2.5 : 1.2;
+    c.beginPath(); c.moveTo(cx + (r1 - len) * Math.sin(a), cy - (r1 - len) * Math.cos(a)); c.lineTo(cx + r1 * Math.sin(a), cy - r1 * Math.cos(a)); c.stroke();
+  }
+  c.font = '600 ' + Math.round(R * .085) + 'px sans-serif'; c.fillStyle = '#8fa3b8';
+  [30, 60, 90, 120].forEach(k => [k, 360 - k].forEach(q => { const a = q * D2R; c.fillText(String(k), cx + R * .7 * Math.sin(a), cy - R * .7 * Math.cos(a)); }));
+  c.fillStyle = '#3fb8ff'; c.beginPath(); c.moveTo(cx - 9, cy - R - 2); c.lineTo(cx + 9, cy - R - 2); c.lineTo(cx, cy - R + 14); c.closePath(); c.fill();
+  drawBoat(c, cx, cy, R * .24, 0);
+  // The wind comes FROM the angle: the arrow starts on the rim and points at the boat
+  const arrow = (deg, col, w) => {
+    const a = deg * D2R, ux = Math.sin(a), uy = -Math.cos(a), x0 = cx + R * .8 * ux, y0 = cy + R * .8 * uy, x1 = cx + R * .36 * ux, y1 = cy + R * .36 * uy;
+    c.strokeStyle = col; c.fillStyle = col; c.lineWidth = w; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    const px = -uy, py = ux, hd = R * .1;
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x1 + hd * ux * 1.6 + hd * px * .8, y1 + hd * uy * 1.6 + hd * py * .8); c.lineTo(x1 + hd * ux * 1.6 - hd * px * .8, y1 + hd * uy * 1.6 - hd * py * .8); c.closePath(); c.fill();
+    c.lineCap = 'butt';
+  };
+  c.font = '600 ' + Math.round(R * .085) + 'px sans-serif';
+  if(!has) { c.fillStyle = '#8fa3b8'; c.fillText(t('wNone'), cx, cy + R * .5); return; }
+  if(typeof n.twa === 'number') arrow(n.twa, '#3da5ff', Math.max(3, R * .025));
+  arrow(n.awa, '#ffb547', Math.max(4, R * .035));
+  c.fillStyle = '#ffb547'; c.fillText(t('wApp') + ' ' + windSide(n.awa) + (typeof n.aws === 'number' ? '  ' + n.aws.toFixed(1) + ' kn' : ''), cx, cy + R * .5);
+  if(typeof n.twa === 'number') { c.fillStyle = '#3da5ff'; c.fillText(t('wTrue') + ' ' + windSide(n.twa) + (typeof n.tws === 'number' ? '  ' + n.tws.toFixed(1) + ' kn' : ''), cx, cy + R * .64); }
+}
+// Instruments page: the values of the NMEA 2000 bridge (st.n2k) and of the compass (st.att). The tab appears once the bridge is heard.
+function renderInstr() {
+  const n = st && st.n2k ? st.n2k : null;
+  $('navInstr').style.display = n ? '' : 'none';
+  if(!$('pInstr').classList.contains('on')) return;
+  const a = st && st.att ? st.att : null, o = st && st.own ? st.own : null;
+  const num = (x, d) => typeof x === 'number' ? x.toFixed(d) : '--';
+  const tile = (label, val, unit, sub) => '<div class="it' + (val === '--' ? ' off' : '') + '"><span>' + esc(label) + '</span><b>' + val + (unit ? '<i>' + unit + '</i>' : '') + '</b><small>' + esc(sub || '') + '</small></div>';
+  const wind = (ang, spd, extra) => tile(extra[0], num(spd, 1), 'kn', typeof ang === 'number' ? windSide(ang) + (extra[1] || '') : '');
+  let h = '';
+  if(!n) h += '<div class="itNote">' + esc(t('iNoN2k')) + '</div>';
+  h += '<div class="ih">' + esc(t('iSail')) + '</div><div class="ig">';
+  h += tile(t('iDepth'), num(n && n.depth, 1), 'm', '');
+  h += tile(t('iStw'), num(n && n.stw, 1), 'kn', '');
+  h += tile(t('iSog'), o && o.fix && o.sog >= 0 ? o.sog.toFixed(1) : '--', 'kn', o && o.fix && o.cogValid ? 'COG ' + String(Math.round(o.cog)).padStart(3, '0') + '\u00b0' : '');
+  h += tile(t('iHeel'), num(a && a.roll, 1), '\u00b0', a && typeof a.pitch === 'number' ? t('pitchL') + ' ' + a.pitch.toFixed(1) + '\u00b0' : '');
+  h += wind(n && n.awa, n && n.aws, [t('iAws')]);
+  h += wind(n && n.twa, n && n.tws, [t('iTws'), typeof (n && n.twd) === 'number' ? '  \u00b7  ' + t('dirL') + ' ' + String(Math.round(n.twd)).padStart(3, '0') + '\u00b0' : '']);
+  h += '</div><div class="ih">' + esc(t('iOther')) + '</div><div class="ig">';
+  h += tile(t('iWt'), num(n && n.waterTemp, 1), '\u00b0C', '');
+  h += tile(t('iAt'), num(n && n.airTemp, 1), '\u00b0C', '');
+  h += tile(t('iBaro'), num(n && n.pressure, 0), 'hPa', '');
+  h += tile(t('iBoatBat'), num(n && n.battery, 2), 'V', '');
+  h += tile(t('iRot'), a && typeof a.rot === 'number' ? Math.abs(a.rot).toFixed(0) : '--', '\u00b0/min', a && typeof a.rot === 'number' ? (a.rot >= 0 ? t('toStbd') : t('toPort')) : '');
+  h += '</div>';
+  $('instrBody').innerHTML = h;
 }
 function drawDial() {
   if(!$('pPlancia').classList.contains('on')) return;
@@ -1298,6 +1369,8 @@ function drawDial() {
     drawBoat(c, cx, cy, R * .3, 0);
     if(hd) { c.font = '600 ' + Math.round(R * .075) + 'px sans-serif'; c.fillStyle = hd.src === 'mag' ? (hd.acc >= 2 ? '#3ddc97' : '#ffb547') : '#8fa3b8';
       c.fillText(hd.src === 'mag' ? 'MAG · cal ' + hd.acc + '/3' : hd.src === 'dr' ? 'EST' : 'COG', cx, cy + R * .5); }
+  } else if(dialMode === 'wind') {
+    drawWind(c, cx, cy, R);
   } else {
     const rng = RADAR_NM[radarIdx];
     c.strokeStyle = 'rgba(160,190,220,.22)'; c.lineWidth = 1;
@@ -1384,8 +1457,10 @@ Object.assign(I18N.en, {alLink:'Connection to the node', alOk:'All clear', alCol
 Object.assign(I18N.it, {alLink:'Collegamento al nodo', alOk:'Tutto a posto', alColl:'Collisione', alAnchor:'Guardia all\'ancora', alOff:'Spenta', alOn:'Attiva',
   alDrag:'L\'ANCORA ARA', alOpen:'Apri', alCollSet:'Allarme collisione', or_north:'N', or_head:'P', or_course:'R', orT_north:'Nord in alto', orT_head:'Prua in alto',
   orT_course:'Rotta in alto', orW_north:'NORD', orW_head:'PRUA', orW_course:'ROTTA', darkChart:'Carta notturna', fullOn:'Schermo intero', fullOff:'Esci dallo schermo intero'});
-$('dRose').onclick = () => { dialMode = 'rose'; $('dRose').classList.add('on'); $('dRadar').classList.remove('on'); drawDial(); };
-$('dRadar').onclick = () => { dialMode = 'radar'; $('dRadar').classList.add('on'); $('dRose').classList.remove('on'); drawDial(); };
+function setDial(m) { dialMode = m; [['rose', 'dRose'], ['radar', 'dRadar'], ['wind', 'dWind']].forEach(([k, id]) => $(id).classList.toggle('on', k === m)); drawDial(); }
+$('dRose').onclick = () => setDial('rose');
+$('dRadar').onclick = () => setDial('radar');
+$('dWind').onclick = () => setDial('wind');
 $('dial').onclick = () => { if(dialMode === 'radar') { radarIdx = (radarIdx + 1) % RADAR_NM.length; drawDial(); } };
 
 // ---------- Data from the node, once a second ----------
