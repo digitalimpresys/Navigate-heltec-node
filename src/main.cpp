@@ -34,7 +34,7 @@
 #include "nav_blackbox.h"
 #include "web_page.h"
 
-#define FIRMWARE_VERSION "0.16.0"
+#define FIRMWARE_VERSION "0.16.1"
 
 // Three boards: the Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262 radio), the newer V4 (ESP32-S3, SX1262 with a
 // power amplifier, GPS connector on the board, USB straight to the ESP32-S3) and the older V2 (ESP32, SX1276).
